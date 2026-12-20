@@ -1,5 +1,5 @@
-const CACHE_NAME = 'namsan-church-v95';
-const APP_ICON = '/icons/premium-install-icon.svg?v=20260726-1';
+const CACHE_NAME = 'church-community-v1';
+const APP_ICON = '/icons/icon.svg?v=20261221';
 const PRECACHE_URLS = ['/offline.html', '/manifest.json', '/icons/icon.svg', APP_ICON];
 
 self.addEventListener('install', (event) => {
@@ -94,7 +94,7 @@ try {
   messaging.onBackgroundMessage((payload) => {
     // notification payload는 FCM이 자동 표시합니다. data-only 메시지만 직접 표시합니다.
     if (payload.notification) return;
-    const title = payload.data?.title || '천안남산교회';
+    const title = payload.data?.title || '교회 커뮤니티';
     const body = payload.data?.body || '새 소식이 있습니다.';
     const url = payload.data?.url || '/';
     self.registration.showNotification(title, {
@@ -102,7 +102,7 @@ try {
       icon: APP_ICON,
       badge: APP_ICON,
       data: { url },
-      tag: payload.data?.tag || 'church-notification'
+      tag: payload.data?.tag || 'community-notification'
     });
   });
 } catch (error) {
