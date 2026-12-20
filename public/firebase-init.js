@@ -28,6 +28,7 @@ isSupported()
   .catch(() => {});
 
 const isAdminPage = location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+const isEscapePage = location.pathname === '/escape' || location.pathname.startsWith('/escape/');
 
 function loadModule(path, label) {
   import(path).catch((error) => console.warn(`[${label}] 로드 실패:`, error?.message || error));
@@ -38,7 +39,7 @@ if (isAdminPage) {
   loadModule('/admin/admin-claims.js', 'admin-claims');
   loadModule('/admin/member-approval.js', 'member-approval');
   loadModule('/admin/admin-event-range.js', 'admin-event-range');
-} else {
+} else if (!isEscapePage) {
   loadModule('/talent-room-board.js', 'talent-room-board');
   loadModule('/talent-category-fix.js', 'talent-category-fix');
   loadModule('/room-status-fix.js', 'room-status-fix');
@@ -52,10 +53,13 @@ if (isAdminPage) {
   loadModule('/bible-quiz.js', 'bible-quiz');
   loadModule('/bible-quiz-v2.js', 'bible-quiz-v2');
   loadModule('/bible-quiz-copy.js', 'bible-quiz-copy');
+  loadModule('/escape-entry.js', 'escape-entry');
 }
 
-loadModule('/meditation-sync.js', 'meditation-sync');
-loadModule('/admin-shortcut.js', 'admin-shortcut');
-loadModule('/church-contact.js', 'church-contact');
-loadModule('/ui-fixes.js', 'ui-fixes');
-loadModule('/app-polish.js', 'app-polish');
+if (!isEscapePage) {
+  loadModule('/meditation-sync.js', 'meditation-sync');
+  loadModule('/admin-shortcut.js', 'admin-shortcut');
+  loadModule('/church-contact.js', 'church-contact');
+  loadModule('/ui-fixes.js', 'ui-fixes');
+  loadModule('/app-polish.js', 'app-polish');
+}
