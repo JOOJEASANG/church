@@ -173,7 +173,7 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
   switch (action) {
     case 'createDraft': {
       const ref = db.ref('escapeGames').push();
-      await ref.set({ authorUid: user.uid, author: user.displayName, title: '새 방탈출', description: '',
+      await ref.set({ authorUid: user.uid, author: '제작자', title: '새 방탈출', description: '',
         theme: '성경', published: false, steps: [], createdAt: Date.now(), updatedAt: Date.now() });
       return { id: ref.key };
     }
@@ -208,7 +208,7 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
       const content = {
         title, description: str(d.description, 1200), theme: str(d.theme, 40) || '성경',
         imagePath: ownImage(d.imagePath, user.uid, id), steps, published,
-        updatedAt: Date.now(), author: str(d.author, 30) || old.author || user.displayName
+        updatedAt: Date.now(), author: str(d.author, 30) || old.author || '제작자'
       };
       await db.ref('escapeGames/' + id).update(content);
       return { id, published, finalPreview: steps.map(s => s.fragment).join('') };
