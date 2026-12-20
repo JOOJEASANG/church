@@ -34,7 +34,8 @@ async function requireMember(uid) {
   const admin = adminSnap.val() || {};
   if (!adminSnap.exists() && !userSnap.exists()) throw new HttpsError('permission-denied', '회원가입 후 이용할 수 있습니다.');
   if (!adminSnap.exists() && user.status === 'suspended') throw new HttpsError('permission-denied', '이용이 정지된 계정입니다.');
-  return { uid, name: clean(user.displayName || admin.name || '성도', 40) || '성도' };
+  const nickname = (await db.ref('communityProfiles/' + uid + '/nickname').get()).val();
+  return { uid, name: clean(nickname || ('이웃-' + uid.slice(-5)), 40) || '이웃' };
 }
 
 function publicQuestion(q) {
