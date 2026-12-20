@@ -134,7 +134,12 @@ async function leaderboard(roomId) {
 }
 async function qrCodes(memberInfo, data, originHeader) {
   const gameId = validId(data.roomId);
-  const game = await accessibleGame(gameId, memberInfo.uid);
+  let teamRun = null;
+  if (data.runId) {
+    teamRun = await getRun(data.runId, memberInfo.uid);
+    if (teamRun.roomId !== gameId || teamRun.mode !== 'team') error('permission-denied', '해당 팀 QR을 생성할 수 없습니다.');
+  }
+  const game = teamRun?.gameSnapshot || await accessibleGame(gameId, memberInfo.uid);
   const base = str(data.baseUrl, 240);
   let url;
   try { url = new URL(base); } catch { error('invalid-argument', 'QR 연결 주소가 잘못되었습니다.'); }
@@ -149,11 +154,7 @@ async function qrCodes(memberInfo, data, originHeader) {
     if (!(game.steps || []).some(s => s.id === id)) error('invalid-argument', '잘못된 문제 ID입니다.');
     urls.push({ id, url: base + '?room=' + encodeURIComponent(gameId) + '&step=' + encodeURIComponent(id) });
   }
-  if (data.runId) {
-    const run = await getRun(data.runId, memberInfo.uid);
-    if (run.roomId !== gameId || run.mode !== 'team') error('permission-denied', '해당 팀 QR을 생성할 수 없습니다.');
-    urls.push({ id: 'team', url: base + '?run=' + encodeURIComponent(data.runId) });
-  }
+  if (teamRun) urls.push({ id: 'team', url: base + '?run=' + encodeURIComponent(data.runId) });
   const codes = await Promise.all(urls.map(async item => ({
     id: item.id, url: item.url, image: await QRCode.toDataURL(item.url, { width: 240, margin: 2, errorCorrectionLevel: 'M' })
   })));
@@ -362,7 +363,10 @@ async function handleEscapeRoom(request) {
     }
     case 'leaderboard': {
       const id = validId(d.roomId);
-      await accessibleGame(id, user.uid);
+      if (d.runId) {
+        const run = await getRun(d.runId, user.uid);
+        if (run.roomId !== id) error('permission-denied', '다른 게임의 기록에는 접근할 수 없습니다.');
+      } else await accessibleGame(id, user.uid);
       return { ranks: await leaderboard(id) };
     }
     case 'qr': return qrCodes(user, d, request.rawRequest?.headers?.origin);
