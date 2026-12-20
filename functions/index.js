@@ -463,6 +463,35 @@ async function collectUidMarkers(updates, path, uid) {
   });
 }
 
+async function collectEscapeDeletes(updates, uid, prefixes) {
+  const db = getDatabase();
+  const games = await db.ref('escapeGames').orderByChild('authorUid').equalTo(uid).get();
+  const removedRooms = new Set();
+  games.forEach((room) => {
+    removedRooms.add(room.key);
+    updates[`escapeGames/${room.key}`] = null;
+    prefixes.push(`escape-media/${uid}/${room.key}/`);
+  });
+  const runs = await db.ref('escapeRuns').get();
+  runs.forEach((child) => {
+    const run = child.val() || {};
+    const path = `escapeRuns/${child.key}`;
+    if (run.leaderUid === uid || removedRooms.has(run.roomId)) {
+      updates[path] = null;
+      if (run.joinCode) updates[`escapeJoinCodes/${run.joinCode}`] = null;
+      return;
+    }
+    if (!run.members || !run.members[uid]) return;
+    updates[`${path}/members/${uid}`] = null;
+    updates[`${path}/attempts/${uid}`] = null;
+    Object.entries(run.solved || {}).forEach(([stepId, solved]) => {
+      if (solved?.solvedByUid === uid) {
+        updates[`${path}/solved/${stepId}/solvedBy`] = '참가자';
+        updates[`${path}/solved/${stepId}/solvedByUid`] = null;
+      }
+    });
+  });
+}
 function compactUpdates(updates) {
   const result = {};
   const paths = Object.keys(updates).sort((a, b) => {
@@ -500,6 +529,7 @@ exports.deleteMyAccount = onCall({ timeoutSeconds: 120, memory: '512MiB' }, asyn
 
   const updates = {};
   const storagePaths = [];
+  const escapePrefixes = [];
   const ownPostIds = [];
   const ownPrayerIds = [];
   const ownRoomIds = [];
@@ -519,7 +549,8 @@ exports.deleteMyAccount = onCall({ timeoutSeconds: 120, memory: '512MiB' }, asyn
     collectNestedAuthorDeletes(updates, 'postComments', uid),
     collectNestedAuthorDeletes(updates, 'roomBoards', uid),
     collectUidMarkers(updates, 'postLikes', uid),
-    collectUidMarkers(updates, 'prayedBy', uid)
+    collectUidMarkers(updates, 'prayedBy', uid),
+    collectEscapeDeletes(updates, uid, escapePrefixes)
   ]);
 
   for (const postId of ownPostIds) {
@@ -536,6 +567,7 @@ exports.deleteMyAccount = onCall({ timeoutSeconds: 120, memory: '512MiB' }, asyn
   try {
     await db.ref().update(compactUpdates(updates));
     await deleteStoragePaths(uniqueStrings(storagePaths));
+    await Promise.allSettled(escapePrefixes.map(prefix => getStorage().bucket().deleteFiles({ prefix, force: true })));
     await getAuth().deleteUser(uid);
     logger.info('회원 탈퇴 완료', { uid });
     return { ok: true };
