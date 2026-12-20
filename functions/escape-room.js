@@ -107,7 +107,7 @@ function safeRun(id, run, game) {
   return {
     id, roomId: run.roomId, mode: run.mode, teamName: run.teamName || '',
     joinCode: run.joinCode || '', startedAt: run.startedAt, finishedAt: run.finishedAt || 0,
-    solved: object(run.solved), hints,
+    solved: Object.fromEntries(Object.entries(object(run.solved)).map(([id, s]) => [id, { fragment: s.fragment, solvedAt: s.solvedAt, solvedBy: s.solvedBy }])), hints,
     hintCount: Number(run.hintCount) || 0, wrongCount: Number(run.wrongCount) || 0,
     members: Object.values(object(run.members)).map(p => ({ name: p.name || '참가자' })),
     totalSteps: game.steps.length, expiresAt: run.expiresAt
@@ -304,7 +304,7 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
         if (now - attempts.since >= 60000) { attempts.failed = 0; attempts.since = now; }
         if (attempts.failed >= 8) { denied = 'rate'; return; }
         if (correct) {
-          current.solved[stepId] = { fragment: step.fragment, solvedAt: now, solvedBy: user.displayName };
+          current.solved[stepId] = { fragment: step.fragment, solvedAt: now, solvedBy: user.displayName, solvedByUid: user.uid };
         } else {
           attempts.failed += 1;
           current.attempts[user.uid][stepId] = attempts;
