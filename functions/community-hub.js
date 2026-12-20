@@ -24,12 +24,13 @@ async function member(request, initialize = false) {
   const [profile, admin] = await Promise.all([db.ref('users/' + uid).get(), db.ref('admins/' + uid).get()]);
   let exists = profile.exists();
   if (initialize && !exists && !admin.exists()) {
+    if (request.data?.agreed !== true) bad('이용 안내와 개인정보 처리 내용을 확인하고 동의해주세요.', 'failed-precondition');
     const account = await getAuth().getUser(uid);
     const name = trim(account.displayName || '성도', 80) || '성도';
     const initial = {
       email: account.email || '', displayName: name, phone: '',
       role: '성도', memberType: 'member', status: 'pending',
-      provider: 'community', createdAt: Date.now()
+      provider: 'community', createdAt: Date.now(), agreedTosAt: Date.now(), agreedPrivacyAt: Date.now()
     };
     await db.ref('users/' + uid).transaction(current => current || initial, undefined, false);
     exists = true;
