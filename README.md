@@ -130,3 +130,14 @@ Functions, Realtime Database Rules, Storage Rules, Hosting을 함께 배포해�
 - 관리자 권한을 제거한 사용자는 다시 로그인하거나 토큰을 갱신해야 변경된 권한이 즉시 반영됩니다.
 - 보안 규칙만 단독 배포하지 말고 Functions와 Hosting 변경도 함께 배포합니다.
 - 운영 전 Firebase Emulator Suite에서 회원 가입·승인·글쓰기·비공개 기도·파일 업로드·탈퇴 흐름을 점검하는 것을 권장합니다.
+
+
+## 교회 커뮤니티 새 설치 주소 (2026-12-21)
+
+- 새 PWA 주소: https://church-korea.web.app
+- Firebase 프로젝트는 기존 `church-399cb`를 유지합니다.
+- 설치 아이콘 소스: `public/icons/icon.svg`. 배포 Workflow가 Sharp로 180/192/512px PNG 및 마스커블 아이콘을 생성합니다.
+- `.firebaserc`의 `hosting.community` 타깃은 `church-korea` 사이트를 가리킵니다.
+- `main` 브랜치에 push하면 새 Hosting 사이트만 배포합니다. 기존 `church-399cb.web.app`, 데이터베이스, Storage 규칙, Functions는 이 배포에서 변경하지 않습니다.
+- 해당 사이트를 처음 사용하는 경우 Firebase Authentication의 승인된 도메인에 `church-korea.web.app`을 추가해야 Google/외부 공급자 로그인 등이 정상적으로 작동합니다.
+- 로컬 아이콘 생성: `npm install --no-save --no-package-lock sharp@0.34.5 && node scripts/build-pwa-icons.mjs`.

@@ -4,14 +4,13 @@ on:
   push:
     branches:
       - main
-      - "claude/church-website-app-HNkR5"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: firebase-production
+  group: firebase-church-korea
   cancel-in-progress: false
 
 jobs:
@@ -24,39 +23,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Apply Bible data migration
-        run: node scripts/remove-legacy-daily-verses.mjs
-
-      - name: Detect Functions changes
-        id: functions_changed
-        shell: bash
+      - name: Build app installation icons
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          BEFORE="${{ github.event.before }}"
-          AFTER="${{ github.sha }}"
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$BEFORE" "$AFTER" -- functions; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Install Functions dependencies
-        if: steps.functions_changed.outputs.changed == 'true'
-        run: npm --prefix functions install --ignore-scripts
+          npm install --no-save --no-package-lock sharp@0.34.5
+          node scripts/build-pwa-icons.mjs
 
       - name: Configure Firebase credentials
         id: firebase_auth
@@ -71,46 +47,34 @@ jobs:
           elif [ -n "$FIREBASE_TOKEN_VALUE" ]; then
             echo "auth=token" >> "$GITHUB_OUTPUT"
           else
-            echo "Firebase 배포 인증 Secret이 없습니다." >&2
+            echo "Firebase deployment authentication secret is missing" >&2
             exit 1
           fi
 
-      - name: Remove legacy dailyVerses data
+      - name: Create church-korea Hosting site if missing
         shell: bash
         run: |
           AUTH_ARGS=()
           if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
-          npx --yes firebase-tools database:remove /dailyVerses \
-            --project church-399cb \
-            --force \
-            "${AUTH_ARGS[@]}"
+          npx --yes firebase-tools hosting:sites:list --project church-399cb --json "${AUTH_ARGS[@]}" > "$RUNNER_TEMP/sites.json"
+          if node -e '
+            const fs = require("node:fs");
+            const payload = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/sites.json", "utf8"));
+            const sites = Array.isArray(payload.result) ? payload.result : Array.isArray(payload.sites) ? payload.sites : [];
+            process.exit(sites.some(s => s.name?.endsWith("/sites/church-korea") || s.siteId === "church-korea") ? 0 : 1);
+          '; then
+            echo "Hosting site church-korea already exists in project church-399cb"
+          else
+            npx --yes firebase-tools hosting:sites:create church-korea --project church-399cb --non-interactive "${AUTH_ARGS[@]}"
+          fi
 
-      - name: Deploy Database, Storage and Hosting
+      - name: Deploy only church-korea Hosting site
         shell: bash
         run: |
           AUTH_ARGS=()
           if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
-          npx --yes firebase-tools deploy \
-            --project church-399cb \
-            --only database,storage,hosting \
-            --non-interactive \
-            "${AUTH_ARGS[@]}"
-
-      - name: Deploy Functions when changed
-        if: steps.functions_changed.outputs.changed == 'true'
-        shell: bash
-        run: |
-          AUTH_ARGS=()
-          if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
-            AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
-          fi
-          npx --yes firebase-tools deploy \
-            --project church-399cb \
-            --only functions \
-            --non-interactive \
-            --force \
-            "${AUTH_ARGS[@]}"
+          npx --yes firebase-tools deploy --project church-399cb --only hosting:community --non-interactive "${AUTH_ARGS[@]}"

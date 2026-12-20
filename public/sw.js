@@ -1,6 +1,6 @@
-const CACHE_NAME = 'church-community-v1';
-const APP_ICON = '/icons/icon.svg?v=20261221';
-const PRECACHE_URLS = ['/offline.html', '/manifest.json', '/icons/icon.svg', APP_ICON];
+const CACHE_NAME = 'church-community-v2-icon-20261221';
+const APP_ICON = '/icons/icon-192.png?v=20261221b';
+const PRECACHE_URLS = ['/offline.html', '/manifest.json', '/icons/icon.svg', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', APP_ICON];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
