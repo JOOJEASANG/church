@@ -492,6 +492,23 @@ async function collectEscapeDeletes(updates, uid, prefixes) {
     });
   });
 }
+async function collectCommunityDeletes(updates, uid) {
+  const db = getDatabase(), ownIds = [];
+  const owned = await db.ref('communityPosts').orderByChild('authorUid').equalTo(uid).get();
+  owned.forEach(p => { ownIds.push(p.key); updates['communityPosts/' + p.key] = null; });
+  for (const id of ownIds) {
+    for (const path of ['communityComments', 'communityReactions', 'communityReports', 'communityReportCounts'])
+      updates[path + '/' + id] = null;
+  }
+  await Promise.all([
+    collectNestedAuthorDeletes(updates, 'communityComments', uid),
+    collectUidMarkers(updates, 'communityReactions', uid),
+    collectUidMarkers(updates, 'communityReports', uid)
+  ]);
+  updates['communityProfiles/' + uid] = null;
+  updates['communityQuota/' + uid] = null;
+}
+
 function compactUpdates(updates) {
   const result = {};
   const paths = Object.keys(updates).sort((a, b) => {
@@ -550,7 +567,8 @@ exports.deleteMyAccount = onCall({ timeoutSeconds: 120, memory: '512MiB' }, asyn
     collectNestedAuthorDeletes(updates, 'roomBoards', uid),
     collectUidMarkers(updates, 'postLikes', uid),
     collectUidMarkers(updates, 'prayedBy', uid),
-    collectEscapeDeletes(updates, uid, escapePrefixes)
+    collectEscapeDeletes(updates, uid, escapePrefixes),
+    collectCommunityDeletes(updates, uid)
   ]);
 
   for (const postId of ownPostIds) {

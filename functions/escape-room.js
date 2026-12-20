@@ -33,7 +33,8 @@ async function member(request) {
   const [profile, admin] = await Promise.all([db.ref('users/' + uid).get(), db.ref('admins/' + uid).get()]);
   if (!profile.exists() && !admin.exists()) error('permission-denied', '회원 프로필이 필요합니다.');
   if (!admin.exists() && profile.child('status').val() === 'suspended') error('permission-denied', '현재 이용이 정지된 계정입니다.');
-  const displayName = str(profile.child('displayName').val() || admin.child('name').val() || '참가자', 30);
+  const communityNick = (await db.ref('communityProfiles/' + uid + '/nickname').get()).val();
+  const displayName = str(communityNick || ('이웃-' + uid.slice(-5)), 30);
   return { uid, displayName };
 }
 function publicRoom(id, raw) {

@@ -2,13 +2,13 @@
   "name": "church-functions",
   "version": "2.3.0",
   "private": true,
-  "description": "천안남산교회 PWA Cloud Functions",
+  "description": "교회 커뮤니티 PWA Cloud Functions",
   "main": "main.js",
   "engines": {
     "node": "22"
   },
   "scripts": {
-    "lint": "node --check main.js && node --check index.js && node --check bible-quiz.js && node --check bible-quiz-v2.js && node --check bible-quiz-data.js && node --check bible-quiz-expanded-data.js && node --check bible-quiz-taxonomy.js && node --check escape-room.js",
+    "lint": "node --check main.js && node --check index.js && node --check bible-quiz.js && node --check bible-quiz-v2.js && node --check bible-quiz-data.js && node --check bible-quiz-expanded-data.js && node --check bible-quiz-taxonomy.js && node --check escape-room.js && node --check community-hub.js",
     "test": "node --test",
     "serve": "firebase emulators:start --only functions,database,storage",
     "deploy": "firebase deploy --only functions"

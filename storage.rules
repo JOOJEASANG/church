@@ -27,20 +27,20 @@ service firebase.storage {
     }
 
     match /bulletins/{fileName} {
-      allow read: if signedIn();
+      allow read: if isApprovedMember() || isAdmin();
       allow create, update: if isAdmin() && validBulletin();
       allow delete: if isAdmin();
     }
 
     match /img/{allPaths=**} {
-      allow read: if true;
+      allow read: if isApprovedMember() || isAdmin();
       allow create, update: if isAdmin() && validImage(10 * 1024 * 1024);
       allow delete: if isAdmin();
     }
 
     // 신규 게시물 이미지는 UID 경로와 ownerUid 메타데이터를 함께 사용합니다.
     match /posts/{uid}/{fileName} {
-      allow read: if signedIn();
+      allow read: if isApprovedMember() || isAdmin();
       allow create: if isApprovedMember()
         && request.auth.uid == uid
         && validImage(6 * 1024 * 1024)
@@ -52,12 +52,12 @@ service firebase.storage {
     // 기존 배포본이 생성한 평면 경로는 읽기만 허용합니다.
     // DB 항목 삭제 시 Cloud Function이 관리자 권한으로 파일을 정리합니다.
     match /posts/{legacyFileName} {
-      allow read: if signedIn();
+      allow read: if isApprovedMember() || isAdmin();
       allow write: if isAdmin();
     }
 
     match /gallery/{uid}/{fileName} {
-      allow read: if true;
+      allow read: if isApprovedMember() || isAdmin();
       allow create: if isApprovedMember()
         && request.auth.uid == uid
         && validImage(6 * 1024 * 1024)
@@ -67,7 +67,7 @@ service firebase.storage {
     }
 
     match /gallery/{legacyFileName} {
-      allow read: if true;
+      allow read: if isApprovedMember() || isAdmin();
       allow write: if isAdmin();
     }
 

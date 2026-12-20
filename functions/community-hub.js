@@ -1,0 +1,163 @@
+'use strict';
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { getDatabase } = require('firebase-admin/database');
+const { getAuth } = require('firebase-admin/auth');
+
+const KINDS = new Set(['기도', '감사', '도움', '질문']);
+const REASONS = new Set(['스팸·광고', '부적절한 표현', '개인정보 노출', '기타']);
+const MAX_RESULTS = 40;
+const PER_DAY = { create: 5, comment: 25, report: 15 };
+function trim(v, n) { return String(v ?? '').trim().slice(0, n); }
+function bad(message, code = 'invalid-argument') { throw new HttpsError(code, message); }
+function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function validId(v) { const s = trim(v, 100); if (!/^[-A-Za-z0-9_]{4,100}$/.test(s)) bad('유효하지 않은 게시물입니다.'); return s; }
+function personalContact(v) {
+  return /(?:^|\D)0\d{1,2}[- .]?\d{3,4}[- .]?\d{4}(?:\D|$)/.test(v)
+    || /[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(v);
+}
+function dateKey(now=Date.now()) { return new Date(now + 9*60*60*1000).toISOString().slice(0,10); }
+function nickFallback(uid) { return '이웃-' + uid.slice(-5); }
+async function member(request, initialize = false) {
+  const uid = request.auth?.uid;
+  if (!uid) bad('로그인 후 이용할 수 있습니다.', 'unauthenticated');
+  const db = getDatabase();
+  const [profile, admin] = await Promise.all([db.ref('users/' + uid).get(), db.ref('admins/' + uid).get()]);
+  let exists = profile.exists();
+  if (initialize && !exists && !admin.exists()) {
+    if (request.data?.agreed !== true) bad('이용 안내와 개인정보 처리 내용을 확인하고 동의해주세요.', 'failed-precondition');
+    const account = await getAuth().getUser(uid);
+    const name = trim(account.displayName || '성도', 80) || '성도';
+    const initial = {
+      email: account.email || '', displayName: name, phone: '',
+      role: '성도', memberType: 'member', status: 'pending',
+      provider: 'community', createdAt: Date.now(), agreedTosAt: Date.now(), agreedPrivacyAt: Date.now()
+    };
+    await db.ref('users/' + uid).transaction(current => current || initial, undefined, false);
+    exists = true;
+  }
+  if (!exists && !admin.exists()) bad('회원 프로필을 먼저 등록해주세요.', 'failed-precondition');
+  if (!admin.exists() && profile.child('status').val() === 'suspended') bad('이용이 정지된 계정입니다.', 'permission-denied');
+  const nicknameSnap = await db.ref('communityProfiles/' + uid).get();
+  let nickname = trim(nicknameSnap.child('nickname').val(), 24);
+  if (!nickname) {
+    nickname = nickFallback(uid);
+    if (initialize) await db.ref('communityProfiles/' + uid).update({nickname, updatedAt:Date.now()});
+  }
+  return { uid, nickname, isModerator: admin.exists(), status: profile.child('status').val() || 'pending' };
+}
+async function quota(uid, action, limit = PER_DAY[action]) {
+  const now=Date.now(), day=dateKey(now);
+  const q = await getDatabase().ref('communityQuota/' + uid + '/' + day + '/' + action)
+    .transaction(current => Number(current || 0) >= limit ? undefined : Number(current || 0) + 1, undefined, false);
+  if (!q.committed) bad('오늘의 이용 횟수를 초과했습니다. 내일 다시 이용해주세요.', 'resource-exhausted');
+}
+function postView(id, p, uid, moderator = false) {
+  return {id, kind:p.kind, title:p.title, body:p.body, nickname:p.nickname || '이웃',
+    createdAt:Number(p.createdAt)||0, updatedAt:Number(p.updatedAt)||0,
+    mine:p.authorUid === uid, reactions:Number(p.reactions)||0, comments:Number(p.comments)||0,
+    reported:Boolean(p.hidden) && (p.authorUid===uid || moderator) };
+}
+async function readPost(id, m) {
+  const snap = await getDatabase().ref('communityPosts/' + id).get();
+  if(!snap.exists()) bad('삭제되었거나 없는 게시물입니다.', 'not-found');
+  const p=snap.val();
+  if(p.hidden && !(m.isModerator || p.authorUid===m.uid)) bad('현재 검토 중인 게시물입니다.', 'permission-denied');
+  return p;
+}
+async function callable(request) {
+  const d=obj(request.data), action=trim(d.action,32), db=getDatabase();
+  const m=await member(request, action==='profile');
+  switch(action) {
+    case 'profile': return {nickname:m.nickname, moderator:m.isModerator, status:m.status};
+    case 'setNickname': {
+      const nickname=trim(d.nickname,24);
+      if(nickname.length<2 || nickname.length>20 || !/^[\p{L}\p{N}\s_-]+$/u.test(nickname))
+        bad('닉네임은 한글·영문·숫자 2~20자로 입력해주세요.');
+      if(/관리자|운영자|공식/.test(nickname) && !m.isModerator) bad('공식 운영진으로 혼동되는 이름은 사용할 수 없습니다.');
+      await db.ref('communityProfiles/'+m.uid).set({nickname,updatedAt:Date.now()});
+      return {nickname};
+    }
+    case 'list': {
+      const snap=await db.ref('communityPosts').orderByChild('createdAt').limitToLast(MAX_RESULTS).get();
+      const rows=[];
+      snap.forEach(c=>{const p=c.val();if(p && (!p.hidden || m.isModerator || p.authorUid===m.uid))rows.push(postView(c.key,p,m.uid,m.isModerator));});
+      rows.sort((a,b)=>b.createdAt-a.createdAt);
+      return {items:rows};
+    }
+    case 'create': {
+      const kind=trim(d.kind,12), title=trim(d.title,100), body=trim(d.body,1600);
+      if(!KINDS.has(kind))bad('게시물 종류를 선택해주세요.');
+      if(title.length<2 || trim(d.title,100).length>70 || body.length<10)bad('제목 2~70자와 내용 10자 이상을 입력해주세요.');
+      if(String(d.body||'').length>1600)bad('내용은 1,600자 이하여야 합니다.');
+      if(personalContact(title+' '+body))bad('전화번호나 이메일은 공개 게시물에 작성하지 말아주세요.');
+      await quota(m.uid,'create');
+      const ref=db.ref('communityPosts').push(), now=Date.now();
+      await ref.set({kind,title,body,nickname:m.nickname,authorUid:m.uid,createdAt:now,updatedAt:now,reactions:0,comments:0,hidden:false});
+      return {id:ref.key};
+    }
+    case 'delete': {
+      const id=validId(d.id), p=await readPost(id,m);
+      if(p.authorUid!==m.uid&&!m.isModerator)bad('본인 게시물만 삭제할 수 있습니다.','permission-denied');
+      await db.ref().update({['communityPosts/'+id]:null,['communityComments/'+id]:null,['communityReactions/'+id]:null,['communityReports/'+id]:null});
+      return {ok:true};
+    }
+    case 'react': {
+      const id=validId(d.id), p=await readPost(id,m);
+      if(p.hidden)bad('검토 중인 게시물입니다.','failed-precondition');
+      const reaction=await db.ref('communityReactions/'+id+'/'+m.uid).transaction(current=>current?undefined:true,undefined,false);
+      if(reaction.committed)await db.ref('communityPosts/'+id+'/reactions').transaction(n=>(Number(n)||0)+1);
+      return {added:reaction.committed};
+    }
+    case 'comments': {
+      const id=validId(d.id);
+      await readPost(id,m);
+      const snap=await db.ref('communityComments/'+id).orderByChild('createdAt').limitToLast(35).get();
+      const comments=[];
+      snap.forEach(c=>{const v=c.val()||{};comments.push({id:c.key,body:v.body,nickname:v.nickname||'이웃',createdAt:v.createdAt||0,mine:v.authorUid===m.uid});});
+      comments.sort((a,b)=>a.createdAt-b.createdAt);
+      return {items:comments};
+    }
+    case 'comment': {
+      const id=validId(d.id), p=await readPost(id,m), body=trim(d.body,400);
+      if(p.hidden)bad('검토 중인 게시물입니다.','failed-precondition');
+      if(body.length<2 || String(d.body||'').length>400)bad('댓글은 2~400자로 입력해주세요.');
+      if(personalContact(body))bad('연락처나 이메일을 공개 댓글에 작성하지 말아주세요.');
+      await quota(m.uid,'comment');
+      const ref=db.ref('communityComments/'+id).push();
+      await ref.set({body,authorUid:m.uid,nickname:m.nickname,createdAt:Date.now()});
+      await db.ref('communityPosts/'+id+'/comments').transaction(n=>(Number(n)||0)+1);
+      return {id:ref.key};
+    }
+    case 'deleteComment': {
+      const id=validId(d.id), commentId=validId(d.commentId);
+      const p=await readPost(id,m), snap=await db.ref('communityComments/'+id+'/'+commentId).get();
+      if(!snap.exists())bad('삭제된 댓글입니다.','not-found');
+      if(snap.child('authorUid').val()!==m.uid&&!m.isModerator&&p.authorUid!==m.uid)bad('댓글을 삭제할 권한이 없습니다.','permission-denied');
+      await db.ref('communityComments/'+id+'/'+commentId).remove();
+      await db.ref('communityPosts/'+id+'/comments').transaction(n=>Math.max(0,(Number(n)||0)-1));
+      return {ok:true};
+    }
+    case 'report': {
+      const id=validId(d.id), reason=trim(d.reason,40);
+      if(!REASONS.has(reason))bad('신고 사유를 선택해주세요.');
+      const p=await readPost(id,m);
+      if(p.authorUid===m.uid)bad('본인 게시물은 신고할 수 없습니다.');
+      await quota(m.uid,'report');
+      const marker=await db.ref('communityReports/'+id+'/'+m.uid).transaction(current=>current?undefined:{reason,createdAt:Date.now()},undefined,false);
+      if(marker.committed){
+        const cnt=await db.ref('communityReportCounts/'+id).transaction(n=>(Number(n)||0)+1);
+        if(Number(cnt.snapshot.val())>=3)await db.ref('communityPosts/'+id+'/hidden').set(true);
+      }
+      return {ok:true,reported:marker.committed};
+    }
+    case 'moderate': {
+      if(!m.isModerator)bad('관리자만 사용할 수 있습니다.','permission-denied');
+      const id=validId(d.id), hidden=d.hidden===true;
+      await db.ref('communityPosts/'+id+'/hidden').set(hidden);
+      return {ok:true};
+    }
+    default: bad('지원하지 않는 요청입니다.');
+  }
+}
+exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},callable);
+exports._testing={trim,personalContact,dateKey,postView,callable};

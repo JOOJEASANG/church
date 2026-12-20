@@ -85,11 +85,11 @@
       }
     },
     "config": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".write": "auth != null && root.child('admins').child(auth.uid).exists()"
     },
     "announcements": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
       ".indexOn": [
         "timestamp",
@@ -97,11 +97,11 @@
       ]
     },
     "sermons": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".write": "auth != null && root.child('admins').child(auth.uid).exists()"
     },
     "bulletins": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
       ".indexOn": [
         "timestamp",
@@ -109,7 +109,7 @@
       ]
     },
     "events": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
       ".indexOn": [
         "date",
@@ -117,7 +117,7 @@
       ]
     },
     "rooms": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".indexOn": [
         "timestamp",
         "category",
@@ -178,14 +178,14 @@
       }
     },
     "prayers": {
-      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (query.orderByChild === 'type' && (query.equalTo === '공개' || query.equalTo === '익명 공개' || query.equalTo === '감사')) || (query.orderByChild === 'createdBy' && query.equalTo === auth.uid))",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved') && (root.child('admins').child(auth.uid).exists() || (query.orderByChild === 'type' && (query.equalTo === '공개' || query.equalTo === '익명 공개' || query.equalTo === '감사')) || (query.orderByChild === 'createdBy' && query.equalTo === auth.uid))",
       ".indexOn": [
         "timestamp",
         "type",
         "createdBy"
       ],
       "$prayerId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || data.child('type').val() !== '교역자에게만 전달' || data.child('createdBy').val() === auth.uid)",
+        ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved') && (root.child('admins').child(auth.uid).exists() || data.child('type').val() !== '교역자에게만 전달' || data.child('createdBy').val() === auth.uid)",
         ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (root.child('users').child(auth.uid).child('status').val() === 'approved' && ((!data.exists() && newData.exists() && newData.child('createdBy').val() === auth.uid && newData.child('count').val() === 0) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid) || (data.exists() && newData.exists() && data.child('createdBy').val() === auth.uid && newData.child('createdBy').val() === data.child('createdBy').val() && newData.child('timestamp').val() === data.child('timestamp').val() && newData.child('count').val() === data.child('count').val()) || (data.exists() && newData.exists() && root.child('prayedBy').child($prayerId).child(auth.uid).exists() && newData.child('count').val() === data.child('count').val() + 1 && newData.child('name').val() === data.child('name').val() && newData.child('type').val() === data.child('type').val() && newData.child('text').val() === data.child('text').val() && newData.child('createdBy').val() === data.child('createdBy').val() && newData.child('timestamp').val() === data.child('timestamp').val()))))",
         ".validate": "!newData.exists() || newData.hasChildren(['name', 'type', 'text', 'count', 'createdBy', 'timestamp'])",
         "name": {
@@ -215,7 +215,7 @@
       }
     },
     "prayedBy": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       "$prayerId": {
         "$uid": {
           ".write": "auth != null && auth.uid === $uid && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
@@ -302,7 +302,7 @@
       }
     },
     "gallery": {
-      ".read": true,
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".indexOn": [
         "timestamp",
         "uploaderUid"
@@ -337,7 +337,7 @@
       }
     },
     "posts": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       ".indexOn": [
         "timestamp",
         "authorUid",
@@ -403,7 +403,7 @@
       }
     },
     "postLikes": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       "$postId": {
         "$uid": {
           ".write": "auth != null && auth.uid === $uid && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
@@ -412,7 +412,7 @@
       }
     },
     "postComments": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       "$postId": {
         ".indexOn": [
           "timestamp",
@@ -443,7 +443,7 @@
       }
     },
     "roomBoards": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('users').child(auth.uid).child('status').val() === 'approved')",
       "$roomId": {
         ".indexOn": [
           "timestamp"
@@ -475,6 +475,48 @@
       ]
     },
     "escapeJoinCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "communityPosts": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "createdAt",
+        "authorUid"
+      ]
+    },
+    "communityComments": {
+      ".read": false,
+      ".write": false,
+      "$postId": {
+        ".read": false,
+        ".write": false,
+        ".indexOn": [
+          "createdAt"
+        ]
+      }
+    },
+    "communityReactions": {
+      ".read": false,
+      ".write": false
+    },
+    "communityReports": {
+      ".read": false,
+      ".write": false
+    },
+    "communityReportCounts": {
+      ".read": false,
+      ".write": false
+    },
+    "communityProfiles": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "nickname"
+      ]
+    },
+    "communityQuota": {
       ".read": false,
       ".write": false
     }
