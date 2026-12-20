@@ -27,20 +27,20 @@ service firebase.storage {
     }
 
     match /bulletins/{fileName} {
-      allow read: if signedIn();
+      allow read: if isApprovedMember() || isAdmin();
       allow create, update: if isAdmin() && validBulletin();
       allow delete: if isAdmin();
     }
 
     match /img/{allPaths=**} {
-      allow read: if true;
+      allow read: if isApprovedMember() || isAdmin();
       allow create, update: if isAdmin() && validImage(10 * 1024 * 1024);
       allow delete: if isAdmin();
     }
 
     // 신규 게시물 이미지는 UID 경로와 ownerUid 메타데이터를 함께 사용합니다.
     match /posts/{uid}/{fileName} {
-      allow read: if signedIn();
+      allow read: if isApprovedMember() || isAdmin();
       allow create: if isApprovedMember()
         && request.auth.uid == uid
         && validImage(6 * 1024 * 1024)
