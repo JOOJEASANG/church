@@ -7,6 +7,7 @@ const existing = require('./index.js');
 const quiz = require('./bible-quiz.js');
 const quizV2 = require('./bible-quiz-v2.js');
 const escapeRoom = require('./escape-room.js');
+const communityHub = require('./community-hub.js');
 
 exports.syncAccessClaims = existing.syncAccessClaims;
 exports.submitCapacityApplication = existing.submitCapacityApplication;
@@ -14,3 +15,5 @@ exports.deleteMyAccount = existing.deleteMyAccount;
 exports.bibleQuiz = quiz.bibleQuiz;
 exports.bibleQuizV2 = quizV2.bibleQuizV2;
 exports.escapeRoom = escapeRoom.escapeRoom;
+
+exports.communityHub = communityHub.communityHub;
