@@ -38,7 +38,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
       - name: Apply idempotent repository hardening
         run: npm run patch:repo
@@ -48,6 +48,9 @@ jobs:
 
       - name: Validate repository
         run: npm run check
+
+      - name: Run Functions unit tests
+        run: npm --prefix functions test
 
       - name: Compile Firebase Database and Storage rules
         run: npx --yes firebase-tools emulators:exec --only database,storage --project church-399cb "node -e \"console.log('Firebase rules compiled')\""

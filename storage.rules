@@ -71,6 +71,19 @@ service firebase.storage {
       allow write: if isAdmin();
     }
 
+    // 방탈출 미디어: 공개게임은 로그인 회원 열람, 작성자만 올리고 삭제.
+    // 파일명은 서버에 기록되는 무작위 ID이고 대체 업로드는 금지됩니다.
+    match /escape-media/{uid}/{roomId}/{fileName} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && validImage(5 * 1024 * 1024)
+        && request.resource.metadata.ownerUid == request.auth.uid
+        && fileName.matches('[A-Za-z0-9_-]{6,72}\\.(jpg|jpeg|png|webp)')
+        && roomId.matches('[A-Za-z0-9_-]{4,64}');
+      allow update: if false;
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

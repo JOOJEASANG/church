@@ -8,13 +8,14 @@
     "node": "22"
   },
   "scripts": {
-    "lint": "node --check main.js && node --check index.js && node --check bible-quiz.js && node --check bible-quiz-v2.js && node --check bible-quiz-data.js && node --check bible-quiz-expanded-data.js && node --check bible-quiz-taxonomy.js",
+    "lint": "node --check main.js && node --check index.js && node --check bible-quiz.js && node --check bible-quiz-v2.js && node --check bible-quiz-data.js && node --check bible-quiz-expanded-data.js && node --check bible-quiz-taxonomy.js && node --check escape-room.js",
     "test": "node --test",
     "serve": "firebase emulators:start --only functions,database,storage",
     "deploy": "firebase deploy --only functions"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",
-    "firebase-functions": "^6.3.2"
+    "firebase-functions": "^6.3.2",
+    "qrcode": "^1.5.4"
   }
 }

@@ -457,6 +457,26 @@
     "_seed": {
       ".read": false,
       ".write": "auth != null && root.child('admins').child(auth.uid).exists()"
+    },
+    "escapeGames": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "published",
+        "authorUid"
+      ]
+    },
+    "escapeRuns": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "roomId",
+        "leaderUid"
+      ]
+    },
+    "escapeJoinCodes": {
+      ".read": false,
+      ".write": false
     }
   }
 }
