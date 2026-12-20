@@ -251,7 +251,7 @@ async function handleEscapeRoom(request) {
         if (!reserved) error('resource-exhausted', '팀 코드를 만들지 못했습니다. 다시 시도해주세요.');
       }
       const run = { roomId, mode, teamName, joinCode, leaderUid: user.uid, startedAt: now, expiresAt: now + RUN_MS,
-        gameSnapshot: game,
+        gameSnapshot: game, memberCount: 1,
         members: { [user.uid]: { name: user.displayName, joinedAt: now } },
         solved: {}, hints: {}, attempts: {}, hintCount: 0, wrongCount: 0, finishedAt: 0 };
       await ref.set(run);
