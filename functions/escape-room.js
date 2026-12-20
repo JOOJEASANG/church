@@ -267,6 +267,7 @@ async function handleEscapeRoom(request) {
         id = validId(ref.child('runId').val());
       }
       const ref = db.ref('escapeRuns/' + id);
+      await ref.once('value');
       const result = await ref.transaction(run => {
         if (!run || !freshRun(run) || run.finishedAt || run.mode !== 'team') return;
         if (!run.members) run.members = {};
@@ -297,7 +298,9 @@ async function handleEscapeRoom(request) {
       const correct = answer === normalize(step.answer);
       const now = Date.now();
       let denied = '';
-      const result = await db.ref('escapeRuns/' + id).transaction(current => {
+      const runRef = db.ref('escapeRuns/' + id);
+      await runRef.once('value');
+      const result = await runRef.transaction(current => {
         if (!current || current.finishedAt || !current.members || !current.members[user.uid]) { denied = 'ended'; return; }
         if (!current.solved) current.solved = {};
         if (current.solved[stepId]) { denied = 'solved'; return; }
@@ -330,7 +333,9 @@ async function handleEscapeRoom(request) {
       const game = (run.gameSnapshot || await accessibleGame(run.roomId, user.uid));
       const step = (game.steps || []).find(s => s.id === stepId);
       if (!step || !Number.isInteger(index) || index < 0 || index >= (step.hints || []).length) error('invalid-argument', '힌트를 찾지 못했습니다.');
-      const result = await db.ref('escapeRuns/' + id).transaction(current => {
+      const runRef = db.ref('escapeRuns/' + id);
+      await runRef.once('value');
+      const result = await runRef.transaction(current => {
         if (!current || current.finishedAt || !current.members || !current.members[user.uid]) return;
         if (!current.hints) current.hints = {};
         if (!current.hints[stepId]) current.hints[stepId] = {};
@@ -352,6 +357,7 @@ async function handleEscapeRoom(request) {
       const expected = game.steps.map(s => s.fragment).join('');
       if (normalize(d.finalAnswer) !== normalize(expected)) return { success: false, message: '최종 문장이 일치하지 않습니다. 획득한 조각을 순서대로 연결해주세요.' };
       const ref = db.ref('escapeRuns/' + id);
+      await ref.once('value');
       const now = Date.now();
       const result = await ref.transaction(current => {
         if (!current || !current.members || !current.members[user.uid]) return;
