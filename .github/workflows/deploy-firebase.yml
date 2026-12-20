@@ -84,25 +84,6 @@ jobs:
             exit 1
           fi
 
-      - name: Create church-korea Hosting site if missing
-        shell: bash
-        run: |
-          AUTH_ARGS=()
-          if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
-            AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
-          fi
-          npx --yes firebase-tools hosting:sites:list --project church-399cb --json "${AUTH_ARGS[@]}" > "$RUNNER_TEMP/sites.json"
-          if node -e '
-            const fs = require("node:fs");
-            const payload = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/sites.json", "utf8"));
-            const sites = Array.isArray(payload.result) ? payload.result : Array.isArray(payload.sites) ? payload.sites : [];
-            process.exit(sites.some(s => s.name?.endsWith("/sites/church-korea") || s.siteId === "church-korea") ? 0 : 1);
-          '; then
-            echo "Hosting site church-korea already exists in project church-399cb"
-          else
-            npx --yes firebase-tools hosting:sites:create church-korea --project church-399cb --non-interactive "${AUTH_ARGS[@]}"
-          fi
-
       - name: Deploy only church-korea Hosting site
         shell: bash
         run: |
