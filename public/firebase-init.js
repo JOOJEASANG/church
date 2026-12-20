@@ -1,4 +1,4 @@
-// 천안남산교회 PWA - Firebase 공용 초기화
+// 교회 커뮤니티 PWA - Firebase 공용 초기화
 // 사용자 앱과 관리자 페이지에서 함께 import 합니다.
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-app.js';
@@ -35,31 +35,11 @@ function loadModule(path, label) {
 }
 
 if (isAdminPage) {
-  loadModule('/admin-google-login.js', 'admin-google-login');
-  loadModule('/admin/admin-claims.js', 'admin-claims');
-  loadModule('/admin/member-approval.js', 'member-approval');
-  loadModule('/admin/admin-event-range.js', 'admin-event-range');
+  loadModule('/admin-google-login.js','admin-google-login');
+  loadModule('/admin/admin-claims.js','admin-claims');
+  loadModule('/admin/member-approval.js','member-approval');
+  loadModule('/admin/admin-event-range.js','admin-event-range');
 } else if (!isEscapePage) {
-  loadModule('/talent-room-board.js', 'talent-room-board');
-  loadModule('/talent-category-fix.js', 'talent-category-fix');
-  loadModule('/room-status-fix.js', 'room-status-fix');
-  loadModule('/pc-install-button.js', 'pc-install-button');
-  loadModule('/pc-brand-size-fix.js', 'pc-brand-size-fix');
-  loadModule('/member-status.js', 'member-status');
-  loadModule('/bible-daily-qt.js', 'bible-daily-qt');
-  loadModule('/home-news-feed.js', 'home-news-feed');
-  loadModule('/event-range-ui.js', 'event-range-ui');
-  loadModule('/volunteer-form-fix.js', 'volunteer-form-fix');
-  loadModule('/bible-quiz.js', 'bible-quiz');
-  loadModule('/bible-quiz-v2.js', 'bible-quiz-v2');
-  loadModule('/bible-quiz-copy.js', 'bible-quiz-copy');
-  loadModule('/escape-entry.js', 'escape-entry');
-}
-
-if (!isEscapePage) {
-  loadModule('/meditation-sync.js', 'meditation-sync');
-  loadModule('/admin-shortcut.js', 'admin-shortcut');
-  loadModule('/church-contact.js', 'church-contact');
-  loadModule('/ui-fixes.js', 'ui-fixes');
-  loadModule('/app-polish.js', 'app-polish');
+  // 전국 공용 플랫폼은 기존 단일 교회의 공지·주보·봉사·승인 모듈을 로드하지 않습니다.
+  loadModule('/bible-quiz-v2.js','bible-quiz-v2');
 }
