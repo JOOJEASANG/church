@@ -43,6 +43,11 @@ jobs:
       - name: Apply idempotent repository hardening
         run: npm run patch:repo
 
+      - name: Validate new PWA icon PNG generation
+        run: |
+          npm install --no-save --no-package-lock sharp@0.34.5
+          node scripts/build-pwa-icons.mjs
+
       - name: Install Functions dependencies
         run: npm --prefix functions install --ignore-scripts
 

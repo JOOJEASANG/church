@@ -86,7 +86,8 @@
           }
         ]
       }
-    ]
+    ],
+    "target": "community"
   },
   "database": {
     "rules": "database.rules.json"
