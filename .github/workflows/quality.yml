@@ -52,8 +52,8 @@ jobs:
       - name: Run Functions unit tests
         run: npm --prefix functions test
 
-      - name: Compile Firebase Database and Storage rules
-        run: npx --yes firebase-tools emulators:exec --only database,storage --project church-399cb "node -e \"console.log('Firebase rules compiled')\""
+      - name: Compile Firebase rules and run escape room emulator integration tests
+        run: npx --yes firebase-tools emulators:exec --only database,storage --project church-399cb "node --test functions/test/escape-room.integration.test.js"
 
       - name: Commit generated repository migrations
         if: github.event_name == 'push' && github.ref == 'refs/heads/claude/church-website-app-HNkR5' && github.actor != 'github-actions[bot]'
