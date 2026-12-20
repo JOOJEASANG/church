@@ -51,11 +51,11 @@ async function quota(uid, action, limit = PER_DAY[action]) {
     .transaction(current => Number(current || 0) >= limit ? undefined : Number(current || 0) + 1, undefined, false);
   if (!q.committed) bad('오늘의 이용 횟수를 초과했습니다. 내일 다시 이용해주세요.', 'resource-exhausted');
 }
-function postView(id, p, uid) {
+function postView(id, p, uid, moderator = false) {
   return {id, kind:p.kind, title:p.title, body:p.body, nickname:p.nickname || '이웃',
     createdAt:Number(p.createdAt)||0, updatedAt:Number(p.updatedAt)||0,
     mine:p.authorUid === uid, reactions:Number(p.reactions)||0, comments:Number(p.comments)||0,
-    reported:Boolean(p.hidden) && p.authorUid===uid };
+    reported:Boolean(p.hidden) && (p.authorUid===uid || moderator) };
 }
 async function readPost(id, m) {
   const snap = await getDatabase().ref('communityPosts/' + id).get();
@@ -80,7 +80,7 @@ async function callable(request) {
     case 'list': {
       const snap=await db.ref('communityPosts').orderByChild('createdAt').limitToLast(MAX_RESULTS).get();
       const rows=[];
-      snap.forEach(c=>{const p=c.val();if(p && (!p.hidden || m.isModerator || p.authorUid===m.uid))rows.push(postView(c.key,p,m.uid));});
+      snap.forEach(c=>{const p=c.val();if(p && (!p.hidden || m.isModerator || p.authorUid===m.uid))rows.push(postView(c.key,p,m.uid,m.isModerator));});
       rows.sort((a,b)=>b.createdAt-a.createdAt);
       return {items:rows};
     }
