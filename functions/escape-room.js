@@ -50,7 +50,7 @@ function publicRoom(id, raw) {
     createdAt: game.createdAt || 0
   };
 }
-function validateSteps(steps, uid, gameId) {
+function validateSteps(steps, uid, gameId, allowIncomplete = false) {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_STEPS) error('invalid-argument', '문제는 1~30개로 설정해주세요.');
   const ids = new Set();
   return steps.map((source, idx) => {
@@ -61,12 +61,12 @@ function validateSteps(steps, uid, gameId) {
     const question = str(s.question, 1200);
     const answer = str(s.answer, 120);
     const fragment = str(s.fragment, 100);
-    if (question.length < 3 || !answer || !fragment) error('invalid-argument', (idx + 1) + '번 문제·정답·암호 조각을 입력해주세요.');
+    if (!allowIncomplete && (question.length < 3 || !answer || !fragment)) error('invalid-argument', (idx + 1) + '번 문제·정답·암호 조각을 입력해주세요.');
     const hints = (Array.isArray(s.hints) ? s.hints : []).slice(0, 3).map(h => {
       const hint = object(h);
       const text = str(hint.text, 500);
       const imagePath = ownImage(hint.imagePath, uid, gameId);
-      if (!text && !imagePath) error('invalid-argument', '빈 힌트를 제거해주세요.');
+      if (!allowIncomplete && !text && !imagePath) error('invalid-argument', '빈 힌트를 제거해주세요.');
       return { text, imagePath };
     });
     return { id, title: str(s.title, 80) || ('문제 ' + (idx + 1)), question, answer,
@@ -163,9 +163,9 @@ function requestOriginHost(header) {
   try { const url = new URL(String(header || '')); if (url.protocol === 'https:') return url.hostname; } catch {}
   return 'church-399cb.web.app';
 }
-exports._testing = { normalize, validateSteps, publicRoom };
+exports._testing = { normalize, validateSteps, publicRoom, handle: handleEscapeRoom };
 
-exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }, async request => {
+async function handleEscapeRoom(request) {
   const user = await member(request);
   const d = object(request.data);
   const action = str(d.action, 35);
@@ -201,10 +201,10 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
       const id = validId(d.roomId);
       const old = await getGame(id);
       if (old.authorUid !== user.uid) error('permission-denied', '본인이 만든 방탈출만 수정할 수 있습니다.');
-      const steps = validateSteps(d.steps, user.uid, id);
-      const title = str(d.title, 100);
-      if (title.length < 2) error('invalid-argument', '방탈출 제목을 두 글자 이상 입력해주세요.');
       const published = d.published === true;
+      const steps = validateSteps(d.steps, user.uid, id, !published);
+      const title = str(d.title, 100) || (published ? '' : '제목 없는 방탈출');
+      if (published && title.length < 2) error('invalid-argument', '방탈출 제목을 두 글자 이상 입력해주세요.');
       const content = {
         title, description: str(d.description, 1200), theme: str(d.theme, 40) || '성경',
         imagePath: ownImage(d.imagePath, user.uid, id), steps, published,
@@ -232,6 +232,8 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
       const roomId = validId(d.roomId);
       const game = await accessibleGame(roomId, user.uid);
       if (!game.steps || game.steps.length < 1) error('failed-precondition', '아직 문제를 등록하지 않았습니다.');
+      // Drafts can be saved incomplete but cannot be played until every puzzle is valid.
+      validateSteps(game.steps, game.authorUid, roomId);
       const mode = d.mode === 'team' ? 'team' : 'solo';
       const teamName = mode === 'team' ? str(d.teamName, 35) || '우리 팀' : '개인 도전자';
       const ref = db.ref('escapeRuns').push();
@@ -366,4 +368,6 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
     case 'qr': return qrCodes(user, d, request.rawRequest?.headers?.origin);
     default: error('invalid-argument', '지원하지 않는 방탈출 요청입니다.');
   }
-});
+}
+
+exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }, handleEscapeRoom);
