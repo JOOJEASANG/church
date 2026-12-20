@@ -489,9 +489,13 @@
     "communityComments": {
       ".read": false,
       ".write": false,
-      ".indexOn": [
-        "createdAt"
-      ]
+      "$postId": {
+        ".read": false,
+        ".write": false,
+        ".indexOn": [
+          "createdAt"
+        ]
+      }
     },
     "communityReactions": {
       ".read": false,
