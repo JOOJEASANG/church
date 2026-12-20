@@ -98,7 +98,8 @@ function safeRun(id, run, game) {
   const hints = {};
   const open = object(run.hints);
   for (const step of game.steps || []) {
-    const marked = object(open[step.id]);
+    const marked = open[step.id] && typeof open[step.id] === 'object' ? open[step.id] : {};
+    // RTDB may decode numeric hint keys as an array instead of an object.
     hints[step.id] = Object.keys(marked).filter(k => marked[k] === true).map(k => ({
       index: Number(k), text: (step.hints[Number(k)] || {}).text || '',
       imagePath: (step.hints[Number(k)] || {}).imagePath || ''
