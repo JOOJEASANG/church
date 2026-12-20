@@ -97,9 +97,10 @@ async function openPost(id){
   const post=state.posts.find(p=>p.id===id);
   if(!post)return;
   state.postId=id;
-  dialog('<span class="post-kind">'+esc(post.kind)+'</span><h2>'+esc(post.title)+'</h2><p class="helper-note">'+esc(post.nickname)+' · '+esc(age(post.createdAt))+'</p><p class="post-body-full">'+esc(post.body)+'</p>'+
+  dialog('<span class="post-kind">'+esc(post.kind)+(post.reported?' · 검토 중':'')+'</span><h2>'+esc(post.title)+'</h2><p class="helper-note">'+esc(post.nickname)+' · '+esc(age(post.createdAt))+'</p><p class="post-body-full">'+esc(post.body)+'</p>'+
   '<div class="inline-actions"><button type="button" data-action="react">♥ '+esc(labels[post.kind]||'공감해요')+' · '+Number(post.reactions||0)+'</button>'+
-  (post.mine?'<button type="button" data-action="deletePost">내 글 삭제</button>':'<button type="button" data-action="reportPost">신고하기</button>')+'</div><hr style="border:0;border-top:1px solid var(--line)"><h3>댓글</h3><div id="commentsArea"><p>댓글을 불러오는 중입니다...</p></div>'+
+  (post.mine?'<button type="button" data-action="deletePost">내 글 삭제</button>':'<button type="button" data-action="reportPost">신고하기</button>')+
+  (state.profile?.moderator?'<button type="button" data-action="moderatePost">'+(post.reported?'게시물 복구':'게시물 숨기기')+'</button>':'')+'</div><hr style="border:0;border-top:1px solid var(--line)"><h3>댓글</h3><div id="commentsArea"><p>댓글을 불러오는 중입니다...</p></div>'+
   '<form class="dialog-form" id="commentForm"><label class="field"><span>댓글 · 조언 · 기도와 격려</span><textarea name="body" maxlength="400" minlength="2" placeholder="연락처 대신 공개 댓글로 소통해주세요." required></textarea></label><button class="primary-btn" type="submit">댓글 남기기</button></form>');
   await refreshComments();
 }
@@ -140,6 +141,12 @@ document.addEventListener('click',async ev=>{
       case 'react':{const id=state.postId;if(!id)break;const v=await api('react',{id});notice(v.added?'마음을 전했습니다.':'이미 참여한 게시물입니다.');closeDialog();await refresh();break;}
       case 'deletePost':{if(!state.postId||!confirm('이 게시물을 삭제하시겠습니까?'))break;await api('delete',{id:state.postId});closeDialog();await refresh();notice('삭제했습니다.');break;}
       case 'reportPost':await reportDialog();break;
+      case 'moderatePost':{
+        const p=state.posts.find(p=>p.id===state.postId);
+        if(!p)break;
+        await api('moderate',{id:state.postId,hidden:!p.reported});
+        closeDialog();await refresh();notice('게시물 검토 상태가 변경되었습니다.');break;
+      }
       case 'deleteComment':{if(!state.postId||!confirm('댓글을 삭제하시겠습니까?'))break;await api('deleteComment',{id:state.postId,commentId:t.dataset.comment});await refreshComments();break;}
       default:break;
     }
