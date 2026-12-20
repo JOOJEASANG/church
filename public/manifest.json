@@ -1,18 +1,21 @@
 {
-  "name": "천안남산교회",
-  "short_name": "남산교회",
-  "description": "천안남산교회 성도 모두를 위한 공식 앱 - 말씀, 기도, 나눔",
+  "name": "교회 커뮤니티",
+  "short_name": "교회 커뮤니티",
+  "description": "모든 기독교인을 위한 기도, 감사, 생활 도움, 신앙 나눔과 성경게임",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#07162f",
-  "theme_color": "#07162f",
+  "background_color": "#f7f8f4",
+  "theme_color": "#174b47",
   "lang": "ko",
-  "categories": ["lifestyle", "social"],
+  "categories": [
+    "lifestyle",
+    "social"
+  ],
   "icons": [
     {
-      "src": "/icons/premium-install-icon.svg?v=20260726-1",
+      "src": "/icons/icon.svg?v=20261221",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
@@ -20,16 +23,40 @@
   ],
   "shortcuts": [
     {
-      "name": "이번 주 말씀",
-      "short_name": "말씀",
-      "url": "/?tab=word",
-      "icons": [{ "src": "/icons/premium-install-icon.svg?v=20260726-1", "sizes": "any", "type": "image/svg+xml" }]
+      "name": "함께 나눔",
+      "short_name": "나눔",
+      "url": "/?tab=community",
+      "icons": [
+        {
+          "src": "/icons/icon.svg?v=20261221",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
     },
     {
-      "name": "공동체",
-      "short_name": "공동체",
-      "url": "/?tab=community",
-      "icons": [{ "src": "/icons/premium-install-icon.svg?v=20260726-1", "sizes": "any", "type": "image/svg+xml" }]
+      "name": "성경 방탈출",
+      "short_name": "방탈출",
+      "url": "/escape/",
+      "icons": [
+        {
+          "src": "/icons/icon.svg?v=20261221",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "성경퀴즈",
+      "short_name": "퀴즈",
+      "url": "/?tab=play",
+      "icons": [
+        {
+          "src": "/icons/icon.svg?v=20261221",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
     }
   ]
 }
