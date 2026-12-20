@@ -183,4 +183,8 @@ $('#installAppBtn').addEventListener('click',async()=>{
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(e=>console.warn('Service worker',e)));
 getRedirectResult(auth).catch(e=>console.warn('Google login redirect',e.code));
 navigate(new URL(location.href).searchParams.get('tab')||'home');
+if(new URL(location.href).searchParams.has('login')){
+  authDialog('register');
+  const next=new URL(location.href);next.searchParams.delete('login');history.replaceState(null,'',next);
+}
 onAuthStateChanged(auth,user=>{initializeUser(user).catch(e=>notice(cleanError(e)));});
