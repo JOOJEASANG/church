@@ -132,7 +132,7 @@ async function leaderboard(roomId) {
   entries.sort((a, b) => (a.durationMs + a.hintCount * 60000 + a.wrongCount * 15000) - (b.durationMs + b.hintCount * 60000 + b.wrongCount * 15000));
   return entries.slice(0, 20).map((v, i) => ({ ...v, rank: i + 1, totalSeconds: timeText(v.durationMs).seconds }));
 }
-async function qrCodes(memberInfo, data) {
+async function qrCodes(memberInfo, data, originHeader) {
   const gameId = validId(data.roomId);
   const game = await accessibleGame(gameId, memberInfo.uid);
   const base = str(data.baseUrl, 240);
@@ -141,7 +141,7 @@ async function qrCodes(memberInfo, data) {
   if (url.protocol !== 'https:' || !url.pathname.endsWith('/escape/')) error('invalid-argument', 'HTTPS 방탈출 페이지 주소만 허용합니다.');
   // The QR endpoint must point back to the hosting site, not an arbitrary page.
   const allowedHosts = ['church-399cb.web.app', 'church-399cb.firebaseapp.com'];
-  const origin = requestOriginHost(data.originHost);
+  const origin = requestOriginHost(originHeader);
   if (!allowedHosts.includes(url.hostname) && url.hostname !== origin) error('invalid-argument', '현재 사이트의 QR 주소만 사용할 수 있습니다.');
   const steps = Array.isArray(data.stepIds) ? data.stepIds.slice(0, MAX_STEPS) : [];
   const urls = [{ id: 'room', url: base + '?room=' + encodeURIComponent(gameId) }];
@@ -159,10 +159,12 @@ async function qrCodes(memberInfo, data) {
   })));
   return { codes };
 }
-function requestOriginHost(host) {
-  const h = str(host, 170);
-  return /^[a-zA-Z0-9.-]+$/.test(h) ? h : 'church-399cb.web.app';
+function requestOriginHost(header) {
+  try { const url = new URL(String(header || '')); if (url.protocol === 'https:') return url.hostname; } catch {}
+  return 'church-399cb.web.app';
 }
+exports._testing = { normalize, validateSteps, publicRoom };
+
 exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }, async request => {
   const user = await member(request);
   const d = object(request.data);
@@ -233,13 +235,23 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
       const mode = d.mode === 'team' ? 'team' : 'solo';
       const teamName = mode === 'team' ? str(d.teamName, 35) || '우리 팀' : '개인 도전자';
       const ref = db.ref('escapeRuns').push();
-      const joinCode = mode === 'team' ? crypto.randomBytes(5).toString('hex').slice(0, 8).toUpperCase() : '';
       const now = Date.now();
+      let joinCode = '';
+      if (mode === 'team') {
+        let reserved = false;
+        for (let i = 0; i < 8; i += 1) {
+          const candidate = crypto.randomBytes(5).toString('hex').slice(0, 8).toUpperCase();
+          const claim = await db.ref('escapeJoinCodes/' + candidate).transaction(current => current
+            ? undefined : { runId: ref.key, expiresAt: now + RUN_MS }, undefined, false);
+          if (claim.committed) { joinCode = candidate; reserved = true; break; }
+        }
+        if (!reserved) error('resource-exhausted', '팀 코드를 만들지 못했습니다. 다시 시도해주세요.');
+      }
       const run = { roomId, mode, teamName, joinCode, leaderUid: user.uid, startedAt: now, expiresAt: now + RUN_MS,
+        gameSnapshot: game,
         members: { [user.uid]: { name: user.displayName, joinedAt: now } },
         solved: {}, hints: {}, attempts: {}, hintCount: 0, wrongCount: 0, finishedAt: 0 };
       await ref.set(run);
-      if (joinCode) await db.ref('escapeJoinCodes/' + joinCode).set({ runId: ref.key, expiresAt: now + RUN_MS });
       return { run: safeRun(ref.key, run, game), room: publicRoom(roomId, game) };
     }
     case 'joinRun': {
@@ -262,19 +274,19 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
       }, undefined, false);
       if (!result.committed) error('failed-precondition', '참가할 수 없는 팀입니다. 종료되었거나 정원이 찼을 수 있습니다.');
       const run = result.snapshot.val();
-      const game = await accessibleGame(run.roomId, user.uid);
+      const game = (run.gameSnapshot || await accessibleGame(run.roomId, user.uid));
       return { run: safeRun(id, run, game), room: publicRoom(run.roomId, game) };
     }
     case 'getRun': {
       const id = validId(d.runId);
       const run = await getRun(id, user.uid);
-      const game = await accessibleGame(run.roomId, user.uid);
+      const game = (run.gameSnapshot || await accessibleGame(run.roomId, user.uid));
       return { run: safeRun(id, run, game), room: publicRoom(run.roomId, game) };
     }
     case 'answer': {
       const id = validId(d.runId), stepId = validId(d.stepId);
       const run = await getRun(id, user.uid);
-      const game = await accessibleGame(run.roomId, user.uid);
+      const game = (run.gameSnapshot || await accessibleGame(run.roomId, user.uid));
       const step = (game.steps || []).find(s => s.id === stepId);
       if (!step) error('not-found', '문제를 찾지 못했습니다.');
       const answer = normalize(d.answer);
@@ -312,7 +324,7 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
       const id = validId(d.runId), stepId = validId(d.stepId);
       const index = Number(d.index);
       const run = await getRun(id, user.uid);
-      const game = await accessibleGame(run.roomId, user.uid);
+      const game = (run.gameSnapshot || await accessibleGame(run.roomId, user.uid));
       const step = (game.steps || []).find(s => s.id === stepId);
       if (!step || !Number.isInteger(index) || index < 0 || index >= (step.hints || []).length) error('invalid-argument', '힌트를 찾지 못했습니다.');
       const result = await db.ref('escapeRuns/' + id).transaction(current => {
@@ -332,7 +344,7 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
     case 'finish': {
       const id = validId(d.runId);
       const run = await getRun(id, user.uid);
-      const game = await accessibleGame(run.roomId, user.uid);
+      const game = (run.gameSnapshot || await accessibleGame(run.roomId, user.uid));
       if (Object.keys(object(run.solved)).length !== game.steps.length) error('failed-precondition', '모든 문제를 먼저 해결해주세요.');
       const expected = game.steps.map(s => s.fragment).join('');
       if (normalize(d.finalAnswer) !== normalize(expected)) return { success: false, message: '최종 문장이 일치하지 않습니다. 획득한 조각을 순서대로 연결해주세요.' };
@@ -351,7 +363,7 @@ exports.escapeRoom = onCall({ cors: true, timeoutSeconds: 60, memory: '512MiB' }
       await accessibleGame(id, user.uid);
       return { ranks: await leaderboard(id) };
     }
-    case 'qr': return qrCodes(user, d);
+    case 'qr': return qrCodes(user, d, request.rawRequest?.headers?.origin);
     default: error('invalid-argument', '지원하지 않는 방탈출 요청입니다.');
   }
 });
