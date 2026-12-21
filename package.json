@@ -2,7 +2,7 @@
   "name": "church-community-pwa",
   "version": "2.1.0",
   "private": true,
-  "description": "모든 기독교인을 위한 교회 커뮤니티 Firebase PWA",
+  "description": "모든 기독교인을 위한 크리스천 커뮤니티 Firebase PWA",
   "scripts": {
     "patch:client": "node scripts/apply-client-hardening.mjs && node scripts/apply-client-hardening-v2.mjs && node scripts/fix-daily-verse-rotation.mjs",
     "patch:repo": "npm run patch:client && node scripts/apply-rules-hardening.mjs && node scripts/apply-functions-hardening.mjs && node scripts/remove-legacy-daily-verses.mjs",
