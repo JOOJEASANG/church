@@ -1,4 +1,4 @@
-// 교회 커뮤니티 PWA - Firebase 공용 초기화
+// 크리스천 커뮤니티 PWA - Firebase 공용 초기화
 // 사용자 앱과 관리자 페이지에서 함께 import 합니다.
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-app.js';
