@@ -56,6 +56,9 @@
     button, input, select, textarea { font-family: inherit; }
     a { color: inherit; text-decoration: none; }
 
+    .admin-site-logo { width:32px; height:32px; object-fit:contain; flex-shrink:0; border-radius:9px; }
+    .topbar h1, .login-card h1 { display:flex; align-items:center; gap:9px; }
+
     /* 로그인 화면 */
     .login {
       min-height: 100vh; display: grid; place-items: center; padding: 24px;
@@ -296,7 +299,7 @@
 <!-- 로그인 -->
 <div class="login" id="loginPane">
   <div class="login-card">
-    <h1>관리자 로그인</h1>
+    <h1><img class="admin-site-logo" src="/icons/icon.svg?v=20261221b" width="32" height="32" alt="">관리자 로그인</h1>
     <p class="sub">천안남산교회 관리자 페이지</p>
     <label>이메일</label>
     <input class="field" id="loginEmail" type="email" placeholder="admin@example.com" autocomplete="username"/>
@@ -310,7 +313,7 @@
 <!-- 관리자 본문 -->
 <div class="admin" id="adminPane">
   <div class="topbar">
-    <h1>천안남산교회 · 관리자</h1>
+    <h1><img class="admin-site-logo" src="/icons/icon.svg?v=20261221b" width="32" height="32" alt="">천안남산교회 · 관리자</h1>
     <div class="row">
       <span class="who" id="whoAmI"></span>
       <button id="logoutBtn" type="button">로그아웃</button>
