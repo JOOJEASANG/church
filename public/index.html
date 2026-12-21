@@ -22,8 +22,14 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/?tab=home" aria-label="교회 커뮤니티 홈">
-        <span class="brand-symbol" aria-hidden="true">✦</span><span><strong>교회 커뮤니티</strong><small>CHURCH COMMUNITY</small></span>
+        <img class="brand-symbol" src="/icons/icon.svg?v=20261221b" width="40" height="40" alt="" decoding="async"><span><strong>교회 커뮤니티</strong><small>CHURCH COMMUNITY</small></span>
       </a>
+      <nav class="desktop-nav" aria-label="PC 상단 메뉴">
+        <button class="nav-btn active" data-nav="home" type="button"><span aria-hidden="true">⌂</span><small>홈</small></button>
+        <button class="nav-btn" data-nav="community" type="button"><span aria-hidden="true">♡</span><small>함께 나눔</small></button>
+        <button class="nav-btn" data-nav="play" type="button"><span aria-hidden="true">✦</span><small>즐기기</small></button>
+        <button class="nav-btn" data-nav="me" type="button"><span aria-hidden="true">♙</span><small>내정보</small></button>
+      </nav>
       <div class="header-actions">
         <span id="signedInBadge" class="signed-in" hidden></span>
         <button class="outline-btn" type="button" id="installAppBtn" hidden>앱 설치</button>
@@ -98,6 +104,7 @@
       <div id="accountActions" class="account-actions"></div>
     </section>
   </main>
+
   <nav class="bottom-nav" aria-label="메인 메뉴">
     <button class="nav-btn active" data-nav="home" type="button"><span aria-hidden="true">⌂</span><small>홈</small></button>
     <button class="nav-btn" data-nav="community" type="button"><span aria-hidden="true">♡</span><small>함께 나눔</small></button>
