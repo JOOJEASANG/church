@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#174b47">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="크리스천 커뮤니티 운영자 전용 게시물·신고 검토 화면">
+  <link rel="icon" href="/icons/icon.svg?v=20261221b" type="image/svg+xml">
+  <link rel="stylesheet" href="/manage/manage.css">
+  <title>커뮤니티 운영 관리 | 크리스천 커뮤니티</title>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="크리스천 커뮤니티 홈"><img src="/icons/icon.svg?v=20261221b" alt="" width="42" height="42"><span><b>크리스천 커뮤니티</b><small>COMMUNITY OPERATIONS</small></span></a>
+      <div class="header-actions"><a class="button secondary" href="/">사이트로 돌아가기</a><button id="logoutBtn" class="button secondary" type="button" hidden>로그아웃</button></div>
+    </div>
+  </header>
+  <main class="container">
+    <div class="page-title">
+      <span class="eyebrow">OPERATIONS / MODERATION</span>
+      <h1>운영 관리</h1>
+      <p>신고 내역과 게시물 상태를 확인하고 필요한 조치를 처리합니다. 모든 관리 작업은 서버에서 권한을 확인합니다.</p>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite">로그인 상태를 확인하는 중입니다.</div>
+    <section id="loginPanel" class="panel login-panel" hidden aria-labelledby="loginTitle">
+      <h2 id="loginTitle">관리자 로그인</h2>
+      <p>기존 Firebase 관리자 계정으로 로그인하세요. 일반 회원은 운영 내용을 조회할 수 없습니다.</p>
+      <form id="loginForm" class="login-form">
+        <label>이메일<input name="email" type="email" required autocomplete="username" placeholder="관리자 이메일"></label>
+        <label>비밀번호<input name="password" type="password" required autocomplete="current-password" placeholder="비밀번호"></label>
+        <button class="button primary" type="submit">로그인</button>
+      </form>
+      <button class="button secondary google-login" id="googleLogin" type="button">Google 계정으로 로그인</button>
+    </section>
+    <section id="dashboard" hidden aria-label="커뮤니티 운영 대시보드">
+      <div class="summary-grid">
+        <div class="metric"><span>검토 대기</span><strong id="pendingCount">0</strong><small>최근 신고 목록 기준</small></div>
+        <div class="metric"><span>숨김 게시물</span><strong id="hiddenCount">0</strong><small>최근 목록 기준</small></div>
+        <div class="metric"><span>최근 게시물</span><strong id="recentCount">0</strong><small>최신 60건 범위</small></div>
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <div><h2>신고 및 검토 목록</h2><p>신고되거나 운영자가 숨김 처리한 글입니다. 검토 결과에 따라 숨김·복구할 수 있습니다.</p></div>
+          <button class="button secondary" id="refreshBtn" type="button">새로고침</button>
+        </div>
+        <div class="controls">
+          <div class="segmented" role="group" aria-label="검토 상태">
+            <button type="button" data-filter="pending" aria-pressed="true">검토 대기</button>
+            <button type="button" data-filter="resolved" aria-pressed="false">처리 완료</button>
+            <button type="button" data-filter="all" aria-pressed="false">전체</button>
+          </div>
+          <label class="search-field"><span class="sr-only">게시물 검색</span><input id="search" type="search" placeholder="제목 또는 닉네임 검색"></label>
+        </div>
+        <div id="queueList" class="items" aria-live="polite"></div>
+      </div>
+      <div class="panel">
+        <div class="toolbar"><div><h2>최근 게시물</h2><p>최근 작성된 게시물 최대 60건을 표시합니다. 이전 게시물은 신고·검토 목록에서 별도로 확인할 수 있습니다.</p></div></div>
+        <div id="recentList" class="items"></div>
+      </div>
+      <div class="panel help">
+        <h2>운영 원칙</h2>
+        <p>신고만으로 게시물을 즉시 삭제하지 않습니다. 게시물에 개인정보·스팸·타인에 대한 공격이 있는지 확인한 뒤 숨김 또는 복구를 결정하세요. 삭제는 복원되지 않으므로 신중히 처리해야 합니다.</p>
+        <p>기존 교회별 공지·주보·일정 관리 화면은 별도로 유지됩니다. 이 화면에서는 공개 크리스천 커뮤니티 게시물만 관리합니다.</p>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/manage/manage.js"></script>
+</body>
+</html>
