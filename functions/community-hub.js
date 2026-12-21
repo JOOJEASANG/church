@@ -6,6 +6,8 @@ const { getAuth } = require('firebase-admin/auth');
 const KINDS = new Set(['기도', '감사', '도움', '질문']);
 const REASONS = new Set(['스팸·광고', '부적절한 표현', '개인정보 노출', '기타']);
 const MAX_RESULTS = 40;
+const MODERATION_QUEUE_LIMIT = 80;
+const MODERATION_RECENT_LIMIT = 60;
 const PER_DAY = { create: 5, comment: 25, report: 15 };
 function trim(v, n) { return String(v ?? '').trim().slice(0, n); }
 function bad(message, code = 'invalid-argument') { throw new HttpsError(code, message); }
@@ -98,7 +100,14 @@ async function callable(request) {
     case 'delete': {
       const id=validId(d.id), p=await readPost(id,m);
       if(p.authorUid!==m.uid&&!m.isModerator)bad('본인 게시물만 삭제할 수 있습니다.','permission-denied');
-      await db.ref().update({['communityPosts/'+id]:null,['communityComments/'+id]:null,['communityReactions/'+id]:null,['communityReports/'+id]:null});
+      await db.ref().update({
+        ['communityPosts/'+id]:null,
+        ['communityComments/'+id]:null,
+        ['communityReactions/'+id]:null,
+        ['communityReports/'+id]:null,
+        ['communityReportCounts/'+id]:null,
+        ['communityModerationQueue/'+id]:null
+      });
       return {ok:true};
     }
     case 'react': {
@@ -146,14 +155,74 @@ async function callable(request) {
       const marker=await db.ref('communityReports/'+id+'/'+m.uid).transaction(current=>current?undefined:{reason,createdAt:Date.now()},undefined,false);
       if(marker.committed){
         const cnt=await db.ref('communityReportCounts/'+id).transaction(n=>(Number(n)||0)+1);
-        if(Number(cnt.snapshot.val())>=3)await db.ref('communityPosts/'+id+'/hidden').set(true);
+        const count=Number(cnt.snapshot.val())||0;
+        const review=await db.ref('communityModerationQueue/'+id).transaction(current=>{
+          const previous=obj(current), baseline=Math.max(0,Number(previous.reviewedAtCount)||0);
+          const autoHide=count-baseline>=3;
+          return {
+            title:trim(p.title,70), kind:trim(p.kind,12), nickname:trim(p.nickname||'이웃',24),
+            excerpt:trim(p.body,200), reportCount:count, lastReason:reason,
+            hidden:Boolean(p.hidden)||Boolean(previous.hidden)||autoHide,
+            status:'pending', updatedAt:Date.now(), reviewedAtCount:baseline
+          };
+        },undefined,false);
+        if(review.snapshot.child('hidden').val()===true)
+          await db.ref('communityPosts/'+id+'/hidden').set(true);
       }
       return {ok:true,reported:marker.committed};
     }
+    case 'adminOverview': {
+      if(!m.isModerator)bad('관리자만 사용할 수 있습니다.','permission-denied');
+      const [queueSnap,recentSnap]=await Promise.all([
+        db.ref('communityModerationQueue').orderByChild('updatedAt').limitToLast(MODERATION_QUEUE_LIMIT).get(),
+        db.ref('communityPosts').orderByChild('createdAt').limitToLast(MODERATION_RECENT_LIMIT).get()
+      ]);
+      const queue=[],recent=[];
+      queueSnap.forEach(child=>{
+        const v=obj(child.val());
+        queue.push({
+          id:child.key, title:trim(v.title,70),kind:trim(v.kind,12),
+          nickname:trim(v.nickname,24), excerpt:trim(v.excerpt,200),
+          reports:Math.max(0,Number(v.reportCount)||0), reason:trim(v.lastReason,40),
+          hidden:v.hidden===true,status:v.status==='resolved'?'resolved':'pending',
+          updatedAt:Number(v.updatedAt)||0
+        });
+      });
+      recentSnap.forEach(child=>{
+        const v=obj(child.val());
+        if(!v.title) return;
+        recent.push({
+          id:child.key,title:trim(v.title,70),kind:trim(v.kind,12),
+          nickname:trim(v.nickname,24),excerpt:trim(v.body,200),
+          hidden:v.hidden===true,createdAt:Number(v.createdAt)||0
+        });
+      });
+      queue.sort((a,b)=>b.updatedAt-a.updatedAt);
+      recent.sort((a,b)=>b.createdAt-a.createdAt);
+      return {queue,recent,limits:{queue:MODERATION_QUEUE_LIMIT,recent:MODERATION_RECENT_LIMIT}};
+    }
     case 'moderate': {
       if(!m.isModerator)bad('관리자만 사용할 수 있습니다.','permission-denied');
-      const id=validId(d.id), hidden=d.hidden===true;
-      await db.ref('communityPosts/'+id+'/hidden').set(hidden);
+      if(typeof d.hidden!=='boolean')bad('게시물 처리 상태가 올바르지 않습니다.');
+      const id=validId(d.id), p=await readPost(id,m), hidden=d.hidden;
+      const [countSnap,queueSnap]=await Promise.all([
+        db.ref('communityReportCounts/'+id).get(),
+        db.ref('communityModerationQueue/'+id).get()
+      ]);
+      const count=Math.max(0,Number(countSnap.val())||0), prev=obj(queueSnap.val());
+      await db.ref().update({
+        ['communityPosts/'+id+'/hidden']:hidden,
+        ['communityModerationQueue/'+id]:{
+          title:trim(p.title,70),kind:trim(p.kind,12),nickname:trim(p.nickname||'이웃',24),
+          excerpt:trim(p.body,200),reportCount:count,
+          lastReason:trim(prev.lastReason,40),hidden,
+          status:hidden?'pending':'resolved',updatedAt:Date.now(),
+          reviewedAtCount:hidden?Math.max(0,Number(prev.reviewedAtCount)||0):count
+        }
+      });
+      await db.ref('communityModerationLog').push().set({
+        postId:id,actorUid:m.uid,action:hidden?'hide':'restore',createdAt:Date.now()
+      });
       return {ok:true};
     }
     default: bad('지원하지 않는 요청입니다.');
