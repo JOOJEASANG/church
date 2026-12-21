@@ -13,7 +13,7 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
   // community-hub uses default admin app, so initialize a default app as well.
   const defaultApp=initializeApp({projectId:'church-399cb',databaseURL:'https://church-399cb-default-rtdb.firebaseio.com'});
   const { _testing }=require('../community-hub.js');
-  const ids=Array.from({length:4},(_,i)=>'community-test-'+process.pid+'-'+i);
+  const ids=Array.from({length:5},(_,i)=>'community-test-'+process.pid+'-'+i);
   const req=(uid,action,extra={})=>_testing.callable({auth:{uid},data:{action,...extra}});
   let postId=null,commentId=null;
   async function shouldFail(code,run){await assert.rejects(run,e=>{assert.equal(e.code,code);return true;});}
@@ -23,12 +23,14 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
       db.ref('communityComments/'+postId).remove(),
       db.ref('communityReactions/'+postId).remove(),
       db.ref('communityReports/'+postId).remove(),
-      db.ref('communityReportCounts/'+postId).remove()
+      db.ref('communityReportCounts/'+postId).remove(),
+      db.ref('communityModerationQueue/'+postId).remove()
     ]);
     await Promise.all(ids.flatMap(uid=>[
       db.ref('users/'+uid).remove(),
       db.ref('communityProfiles/'+uid).remove(),
-      db.ref('communityQuota/'+uid).remove()
+      db.ref('communityQuota/'+uid).remove(),
+      db.ref('admins/'+uid).remove()
     ]));
     await Promise.allSettled(ids.map(uid=>auth.deleteUser(uid)));
     await Promise.all([deleteApp(app),deleteApp(defaultApp)]);
@@ -42,6 +44,7 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     await req(ids[1],'profile',{agreed:true});
     await req(ids[2],'profile',{agreed:true});
     await req(ids[3],'profile',{agreed:true});
+    await req(ids[4],'profile',{agreed:true});
     await shouldFail('invalid-argument',()=>req(ids[0],'setNickname',{nickname:'관리자님'}));
     assert.equal((await req(ids[0],'setNickname',{nickname:'말씀산책'})).nickname,'말씀산책');
     await shouldFail('invalid-argument',()=>req(ids[0],'create',{
@@ -63,11 +66,34 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     await shouldFail('permission-denied',()=>req(ids[2],'deleteComment',{id:postId,commentId}));
     await req(ids[1],'deleteComment',{id:postId,commentId});
     assert.equal((await req(ids[0],'comments',{id:postId})).items.length,0);
-    for(const uid of ids.slice(1))await req(uid,'report',{id:postId,reason:'스팸·광고'});
+    for(const uid of ids.slice(1,4))await req(uid,'report',{id:postId,reason:'스팸·광고'});
     await shouldFail('permission-denied',()=>req(ids[1],'comments',{id:postId}));
     assert.ok((await req(ids[0],'list')).items.some(p=>p.id===postId && p.reported));
     assert.ok(!(await req(ids[1],'list')).items.some(p=>p.id===postId));
+    const queue=await db.ref('communityModerationQueue/'+postId).get();
+    assert.equal(queue.child('reportCount').val(),3);
+    assert.equal(queue.child('hidden').val(),true);
+    assert.equal(queue.child('status').val(),'pending');
+    await shouldFail('permission-denied',()=>req(ids[1],'adminOverview'));
+    await db.ref('admins/'+ids[0]).set({name:'테스트 운영자',role:'super',createdAt:Date.now()});
+    const dashboard=await req(ids[0],'adminOverview');
+    assert.ok(dashboard.queue.some(p=>p.id===postId && p.reports===3));
+    await shouldFail('not-found',()=>req(ids[0],'moderate',{id:'missing_test_post',hidden:true}));
+    assert.equal((await db.ref('communityPosts/missing_test_post').get()).exists(),false);
+    await shouldFail('invalid-argument',()=>req(ids[0],'moderate',{id:postId,hidden:'no'}));
+    await req(ids[0],'moderate',{id:postId,hidden:false});
+    assert.equal((await db.ref('communityPosts/'+postId+'/hidden').get()).val(),false);
+    assert.equal((await db.ref('communityModerationQueue/'+postId+'/reviewedAtCount').get()).val(),3);
+    // A new report after review must not immediately re-hide the restored post.
+    await req(ids[4],'report',{id:postId,reason:'부적절한 표현'});
+    assert.equal((await db.ref('communityPosts/'+postId+'/hidden').get()).val(),false);
+    assert.equal((await db.ref('communityModerationQueue/'+postId+'/status').get()).val(),'pending');
+    await req(ids[0],'moderate',{id:postId,hidden:true});
+    assert.equal((await db.ref('communityPosts/'+postId+'/hidden').get()).val(),true);
+    await req(ids[0],'moderate',{id:postId,hidden:false});
     assert.equal((await req(ids[0],'delete',{id:postId})).ok,true);
+    assert.equal((await db.ref('communityModerationQueue/'+postId).get()).exists(),false);
+    assert.equal((await db.ref('communityReportCounts/'+postId).get()).exists(),false);
     assert.ok(!(await req(ids[0],'list')).items.some(p=>p.id===postId));
   });
 }

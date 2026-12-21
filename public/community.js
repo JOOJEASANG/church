@@ -15,8 +15,9 @@ const cleanError=e=>String(e?.message||'요청을 처리하지 못했습니다.'
 async function api(action,payload={}){const r=await callHub({action,...payload});return r.data||{};}
 const labels={기도:'함께 기도해요',감사:'함께 감사해요',도움:'도움이 됐어요',질문:'공감해요'};
 function notice(message){const root=$('#toastRoot');root.textContent='';const box=document.createElement('div');box.className='toast';box.textContent=message;root.append(box);clearTimeout(notice.timer);notice.timer=setTimeout(()=>box.remove(),3500);}
-function closeDialog(){$('#dialogRoot').innerHTML='';document.body.style.overflow='';}
-function dialog(html){$('#dialogRoot').innerHTML='<div class="dialog-backdrop" id="dialogBackdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="크리스천 커뮤니티 대화상자"><button class="dialog-close" type="button" aria-label="닫기" data-action="close">×</button>'+html+'</section></div>';document.body.style.overflow='hidden';}
+let dialogReturnFocus=null;
+function closeDialog(){$('#dialogRoot').innerHTML='';document.body.style.overflow='';dialogReturnFocus?.focus?.();dialogReturnFocus=null;}
+function dialog(html){if(!$('#dialogRoot').firstElementChild)dialogReturnFocus=document.activeElement;$('#dialogRoot').innerHTML='<div class="dialog-backdrop" id="dialogBackdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="크리스천 커뮤니티 대화상자"><button class="dialog-close" type="button" aria-label="닫기" data-action="close">×</button>'+html+'</section></div>';document.body.style.overflow='hidden';requestAnimationFrame(()=>$('#dialogRoot .dialog-close')?.focus());}
 function requireUser(){if(state.user&&state.profile)return true;authDialog();notice('로그인 후 이용할 수 있습니다.');return false;}
 function setTheme(value){if(!['light','dark','system'].includes(value))value='light';document.documentElement.dataset.theme=value;try{localStorage.setItem('theme',value);}catch{}const picker=$('#themeChoice');if(picker)picker.value=value;}
 function navigate(tab){if(!['home','community','play','me'].includes(tab))tab='home';state.tab=tab;$$('.tab-panel').forEach(p=>{const active=p.dataset.page===tab;p.classList.toggle('active',active);p.hidden=!active;});$$('.nav-btn').forEach(b=>{const active=b.dataset.nav===tab;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);window.scrollTo(0,0);if(tab==='community')renderFeed();if(tab==='me')renderProfile();}
@@ -28,10 +29,10 @@ function renderFeed(){
   $('#communityFeed').innerHTML=state.user?(items.length?items.map(card).join(''):'<div class="empty-state">아직 해당 주제의 나눔이 없습니다. 첫 이야기를 들려주세요.</div>'):'<div class="empty-state">회원으로 로그인하면 다른 성도들의 글을 읽고 함께 참여할 수 있습니다.</div>';
   $('#homeFeed').innerHTML=state.user?(state.posts.length?state.posts.slice(0,4).map(card).join(''):'<div class="empty-state">첫 번째 나눔을 기다리고 있습니다.</div>'):'<div class="empty-state">로그인하면 새 나눔을 확인할 수 있습니다.</div>';
 }
-async function refresh(){if(!state.user||!state.profile){state.posts=[];renderFeed();return;}try{const r=await api('list');state.posts=r.items||[];renderFeed();}catch(e){notice(cleanError(e));}}
+async function refresh(){const uid=state.user?.uid;if(!uid||!state.profile){state.posts=[];renderFeed();return;}try{const r=await api('list');if(auth.currentUser?.uid!==uid)return;state.posts=r.items||[];renderFeed();}catch(e){if(auth.currentUser?.uid===uid)notice(cleanError(e);}}
 function renderProfile(){const box=$('#accountPanel');const actions=$('#accountActions');if(!state.user||!state.profile){box.innerHTML='<div class="empty-state">로그인하면 내 닉네임과 활동을 관리할 수 있습니다.</div>';actions.innerHTML='<button class="primary-btn" type="button" data-action="auth">로그인 · 가입하기</button>';return;}
 box.innerHTML='<h2>'+esc(state.profile.nickname)+'</h2><p>공용 나눔에서는 닉네임만 표시됩니다. 이메일 주소는 다른 사용자에게 공개하지 않습니다.</p><div class="field-row"><input id="nicknameInput" class="input" aria-label="수정할 닉네임" maxlength="20" value="'+esc(state.profile.nickname)+'"><button class="primary-btn" data-action="saveNickname" type="button">변경</button></div><p class="helper-note">실명·전화번호·교회명 공개는 필수가 아닙니다.</p>';
-actions.innerHTML='<button class="outline-btn" type="button" data-action="logout">로그아웃</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
+actions.innerHTML=(state.profile.moderator?'<a class="outline-btn" href="/manage/">운영 관리</a>':'')+'<button class="outline-btn" type="button" data-action="logout">로그아웃</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
 }
 function updateAuthState(){$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';$('#authAction').textContent=state.user&&state.profile?'내 정보':'로그인 · 가입';renderProfile();renderFeed();}
 function authDialog(mode='login'){
@@ -70,9 +71,12 @@ async function initializeUser(user,skipRefresh=false){
   state.user=user;
   if(!user){state.profile=null;updateAuthState();return;}
   try{
-    state.profile=await api('profile',{agreed:sessionStorage.getItem('cc-consented')==='1'});
+    const profile=await api('profile',{agreed:sessionStorage.getItem('cc-consented')==='1'});
+    if(auth.currentUser?.uid!==user.uid)return;
+    state.profile=profile;
     updateAuthState();if(!skipRefresh)await refresh();
   }catch(e){
+    if(auth.currentUser?.uid!==user.uid)return;
     state.profile=null;updateAuthState();
     if(e.code==='functions/failed-precondition'){consentDialog();}
     else notice(cleanError(e));
@@ -136,7 +140,7 @@ document.addEventListener('click',async ev=>{
       case 'resetPassword':{
         const email=$('#authForm [name=email]')?.value.trim()||prompt('비밀번호 재설정 이메일을 입력해주세요.');
         if(!email)break;await sendPasswordResetEmail(auth,email);notice('비밀번호 재설정 메일을 발송했습니다.');break;}
-      case 'saveNickname':{if(!requireUser())break;const nick=$('#nicknameInput')?.value.trim();state.profile=await api('setNickname',{nickname:nick});renderProfile();updateAuthState();notice('닉네임이 변경되었습니다.');break;}
+      case 'saveNickname':{if(!requireUser())break;const nick=$('#nicknameInput')?.value.trim();state.profile={...state.profile,...await api('setNickname',{nickname:nick})};renderProfile();updateAuthState();notice('닉네임이 변경되었습니다.');break;}
       case 'deleteAccount':await doDeleteAccount();break;
       case 'react':{const id=state.postId;if(!id)break;const v=await api('react',{id});notice(v.added?'마음을 전했습니다.':'이미 참여한 게시물입니다.');closeDialog();await refresh();break;}
       case 'deletePost':{if(!state.postId||!confirm('이 게시물을 삭제하시겠습니까?'))break;await api('delete',{id:state.postId});closeDialog();await refresh();notice('삭제했습니다.');break;}
@@ -181,6 +185,7 @@ $('#installHelpBtn').addEventListener('click',appInstallTip);
 $('#themeChoice').addEventListener('change',e=>setTheme(e.target.value));
 $('#themeChoice').value=document.documentElement.dataset.theme||'light';
 $('#dialogRoot').addEventListener('click',e=>{if(e.target.id==='dialogBackdrop')closeDialog();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#dialogRoot').firstElementChild){e.preventDefault();closeDialog();}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();state.installEvent=e;$('#installAppBtn').hidden=false;});
 window.addEventListener('appinstalled',()=>{$('#installAppBtn').hidden=true;state.installEvent=null;notice('앱이 설치되었습니다.');});
 $('#installAppBtn').addEventListener('click',async()=>{

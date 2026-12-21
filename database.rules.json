@@ -519,6 +519,17 @@
     "communityQuota": {
       ".read": false,
       ".write": false
+    },
+    "communityModerationQueue": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "updatedAt"
+      ]
+    },
+    "communityModerationLog": {
+      ".read": false,
+      ".write": false
     }
   }
 }

@@ -497,7 +497,7 @@ async function collectCommunityDeletes(updates, uid) {
   const owned = await db.ref('communityPosts').orderByChild('authorUid').equalTo(uid).get();
   owned.forEach(p => { ownIds.push(p.key); updates['communityPosts/' + p.key] = null; });
   for (const id of ownIds) {
-    for (const path of ['communityComments', 'communityReactions', 'communityReports', 'communityReportCounts'])
+    for (const path of ['communityComments', 'communityReactions', 'communityReports', 'communityReportCounts', 'communityModerationQueue'])
       updates[path + '/' + id] = null;
   }
   await Promise.all([

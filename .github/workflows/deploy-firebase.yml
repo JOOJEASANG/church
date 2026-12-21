@@ -84,15 +84,6 @@ jobs:
             exit 1
           fi
 
-      - name: Deploy only church-korea Hosting site
-        shell: bash
-        run: |
-          AUTH_ARGS=()
-          if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
-            AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
-          fi
-          npx --yes firebase-tools deploy --project church-399cb --only hosting:community --non-interactive "${AUTH_ARGS[@]}"
-
       - name: Deploy security rules when changed
         if: steps.backend_changed.outputs.rules == 'true'
         shell: bash
@@ -112,3 +103,12 @@ jobs:
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
           npx --yes firebase-tools deploy --project church-399cb --only functions --non-interactive --force "${AUTH_ARGS[@]}"
+
+      - name: Deploy only church-korea Hosting site
+        shell: bash
+        run: |
+          AUTH_ARGS=()
+          if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
+            AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
+          fi
+          npx --yes firebase-tools deploy --project church-399cb --only hosting:community --non-interactive "${AUTH_ARGS[@]}"
