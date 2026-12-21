@@ -1,4 +1,4 @@
-const CACHE_NAME = 'church-community-v2-icon-20261221';
+const CACHE_NAME = 'christian-community-v3-brand-20261221';
 const APP_ICON = '/icons/icon-192.png?v=20261221b';
 const PRECACHE_URLS = ['/offline.html', '/manifest.json', '/icons/icon.svg', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', APP_ICON];
 
@@ -94,7 +94,7 @@ try {
   messaging.onBackgroundMessage((payload) => {
     // notification payload는 FCM이 자동 표시합니다. data-only 메시지만 직접 표시합니다.
     if (payload.notification) return;
-    const title = payload.data?.title || '교회 커뮤니티';
+    const title = payload.data?.title || '크리스천 커뮤니티';
     const body = payload.data?.body || '새 소식이 있습니다.';
     const url = payload.data?.url || '/';
     self.registration.showNotification(title, {

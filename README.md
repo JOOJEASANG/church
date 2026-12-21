@@ -132,7 +132,7 @@ Functions, Realtime Database Rules, Storage Rules, Hosting을 함께 배포해�
 - 운영 전 Firebase Emulator Suite에서 회원 가입·승인·글쓰기·비공개 기도·파일 업로드·탈퇴 흐름을 점검하는 것을 권장합니다.
 
 
-## 교회 커뮤니티 새 설치 주소 (2026-12-21)
+## 크리스천 커뮤니티 새 설치 주소 (2026-12-21)
 
 - 새 PWA 주소: https://church-korea.web.app
 - Firebase 프로젝트는 기존 `church-399cb`를 유지합니다.

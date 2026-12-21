@@ -16,7 +16,7 @@ async function api(action,payload={}){const r=await callHub({action,...payload})
 const labels={기도:'함께 기도해요',감사:'함께 감사해요',도움:'도움이 됐어요',질문:'공감해요'};
 function notice(message){const root=$('#toastRoot');root.textContent='';const box=document.createElement('div');box.className='toast';box.textContent=message;root.append(box);clearTimeout(notice.timer);notice.timer=setTimeout(()=>box.remove(),3500);}
 function closeDialog(){$('#dialogRoot').innerHTML='';document.body.style.overflow='';}
-function dialog(html){$('#dialogRoot').innerHTML='<div class="dialog-backdrop" id="dialogBackdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="교회 커뮤니티 대화상자"><button class="dialog-close" type="button" aria-label="닫기" data-action="close">×</button>'+html+'</section></div>';document.body.style.overflow='hidden';}
+function dialog(html){$('#dialogRoot').innerHTML='<div class="dialog-backdrop" id="dialogBackdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="크리스천 커뮤니티 대화상자"><button class="dialog-close" type="button" aria-label="닫기" data-action="close">×</button>'+html+'</section></div>';document.body.style.overflow='hidden';}
 function requireUser(){if(state.user&&state.profile)return true;authDialog();notice('로그인 후 이용할 수 있습니다.');return false;}
 function setTheme(value){if(!['light','dark','system'].includes(value))value='light';document.documentElement.dataset.theme=value;try{localStorage.setItem('theme',value);}catch{}const picker=$('#themeChoice');if(picker)picker.value=value;}
 function navigate(tab){if(!['home','community','play','me'].includes(tab))tab='home';state.tab=tab;$$('.tab-panel').forEach(p=>{const active=p.dataset.page===tab;p.classList.toggle('active',active);p.hidden=!active;});$$('.nav-btn').forEach(b=>{const active=b.dataset.nav===tab;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);window.scrollTo(0,0);if(tab==='community')renderFeed();if(tab==='me')renderProfile();}
@@ -36,7 +36,7 @@ actions.innerHTML='<button class="outline-btn" type="button" data-action="logout
 function updateAuthState(){$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';$('#authAction').textContent=state.user&&state.profile?'내 정보':'로그인 · 가입';renderProfile();renderFeed();}
 function authDialog(mode='login'){
   const login=mode==='login';
-  dialog('<h2>교회 커뮤니티</h2><p>어느 교회에 다니든 함께할 수 있어요. 교회 직분·전화번호는 필요하지 않습니다.</p>'+
+  dialog('<h2>크리스천 커뮤니티</h2><p>어느 교회에 다니든 함께할 수 있어요. 교회 직분·전화번호는 필요하지 않습니다.</p>'+
   '<div class="auth-tabs"><button type="button" class="'+(login?'active':'')+'" data-auth-mode="login">로그인</button><button type="button" class="'+(!login?'active':'')+'" data-auth-mode="register">회원가입</button></div>'+
   '<form class="dialog-form" id="authForm"><input type="hidden" name="mode" value="'+mode+'">'+(!login?'<label class="field"><span>표시할 이름 (다른 회원에게 공개되지 않음)</span><input class="input" name="name" autocomplete="name" minlength="2" maxlength="40" required></label><label class="field"><span>공개 닉네임</span><input class="input" name="nickname" minlength="2" maxlength="20" placeholder="예: 말씀산책" required></label>':'')+
   '<label class="field"><span>이메일</span><input class="input" type="email" name="email" autocomplete="email" required></label><label class="field"><span>비밀번호</span><input class="input" type="password" name="password" minlength="6" autocomplete="'+(login?'current-password':'new-password')+'" required></label>'+
@@ -78,10 +78,10 @@ async function initializeUser(user,skipRefresh=false){
     else notice(cleanError(e));
   }
 }
-function consentDialog(){dialog('<h2>계속 이용하기</h2><p>교회 커뮤니티는 교회 승인 없이 참여할 수 있습니다. 이용 안내와 개인정보 처리 내용을 확인해주세요.</p><label class="checkbox-line"><input type="checkbox" id="lateConsent"><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>에 동의합니다.</span></label><div class="inline" style="margin-top:17px"><button class="primary-btn" type="button" data-action="consentConfirm">동의하고 시작</button><button class="outline-btn" type="button" data-action="logout">취소하고 로그아웃</button></div>');}
+function consentDialog(){dialog('<h2>계속 이용하기</h2><p>크리스천 커뮤니티는 교회 승인 없이 참여할 수 있습니다. 이용 안내와 개인정보 처리 내용을 확인해주세요.</p><label class="checkbox-line"><input type="checkbox" id="lateConsent"><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>에 동의합니다.</span></label><div class="inline" style="margin-top:17px"><button class="primary-btn" type="button" data-action="consentConfirm">동의하고 시작</button><button class="outline-btn" type="button" data-action="logout">취소하고 로그아웃</button></div>');}
 function compose(kind='기도'){
   if(!requireUser())return;
-  dialog('<h2>나눔 작성하기</h2><p>이 글은 교회 커뮤니티의 로그인 회원에게 공개됩니다. 실제 연락처, 주소, 타인의 사진과 개인정보는 작성하지 마세요.</p>'+
+  dialog('<h2>나눔 작성하기</h2><p>이 글은 크리스천 커뮤니티의 로그인 회원에게 공개됩니다. 실제 연락처, 주소, 타인의 사진과 개인정보는 작성하지 마세요.</p>'+
     '<form class="dialog-form" id="composeForm"><label class="field"><span>나눔 종류</span><select name="kind" id="postKind">'+['기도','감사','도움','질문'].map(k=>'<option value="'+k+'" '+(kind===k?'selected':'')+'>'+k+'</option>').join('')+'</select></label>'+
     '<label class="field"><span>제목</span><input class="input" name="title" maxlength="70" minlength="2" placeholder="어떤 이야기를 나누고 싶나요?" required></label>'+
     '<label class="field"><span>내용 (10~1600자)</span><textarea name="body" minlength="10" maxlength="1600" required placeholder="기도 요청, 감사한 일, 도움이 필요한 내용 또는 질문을 적어주세요."></textarea></label>'+
@@ -114,7 +114,7 @@ async function doDeleteAccount(){
   const result=await deleteMyAccount({confirmation:'삭제'});
   if(result.data?.ok){await signOut(auth);closeDialog();notice('탈퇴가 완료되었습니다.');}
 }
-function appInstallTip(){dialog('<h2>교회 커뮤니티 앱 설치</h2><p>안드로이드 Chrome에서는 브라우저 메뉴의 <strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong>를 선택하세요.</p><p>iPhone Safari에서는 공유 메뉴의 <strong>홈 화면에 추가</strong>를 선택하면 됩니다.</p><button type="button" class="primary-btn" data-action="close">확인</button>');}
+function appInstallTip(){dialog('<h2>크리스천 커뮤니티 앱 설치</h2><p>안드로이드 Chrome에서는 브라우저 메뉴의 <strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong>를 선택하세요.</p><p>iPhone Safari에서는 공유 메뉴의 <strong>홈 화면에 추가</strong>를 선택하면 됩니다.</p><button type="button" class="primary-btn" data-action="close">확인</button>');}
 document.addEventListener('click',async ev=>{
   const t=ev.target.closest('button,a');if(!t)return;
   if(t.matches('[data-nav]')){ev.preventDefault();navigate(t.dataset.nav);return;}
