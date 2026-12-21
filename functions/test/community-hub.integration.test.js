@@ -44,6 +44,7 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     await req(ids[1],'profile',{agreed:true});
     await req(ids[2],'profile',{agreed:true});
     await req(ids[3],'profile',{agreed:true});
+    await req(ids[4],'profile',{agreed:true});
     await shouldFail('invalid-argument',()=>req(ids[0],'setNickname',{nickname:'관리자님'}));
     assert.equal((await req(ids[0],'setNickname',{nickname:'말씀산책'})).nickname,'말씀산책');
     await shouldFail('invalid-argument',()=>req(ids[0],'create',{
