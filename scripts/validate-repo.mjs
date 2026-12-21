@@ -96,6 +96,7 @@ const assertions = [
   [read('public/index.html').includes('크리스천 커뮤니티'), '공용 사이트 브랜드가 적용되지 않았습니다.'],
   [read('public/manifest.json').includes('"name": "크리스천 커뮤니티"'), '앱 설치 이름이 크리스천 커뮤니티로 설정되지 않았습니다.'],
   [read('public/manage/index.html').includes('운영 관리'), '커뮤니티 운영 전용 화면이 없습니다.'],
+  [read('public/index.html').includes('src="/bible-quiz-v2.js"'), '공개 커뮤니티의 성경퀴즈 실행 스크립트가 연결되지 않았습니다.'],
   [read('public/manage/manage.js').includes("adminOverview"), '운영자 권한 검사 호출이 없습니다.'],
   [read('functions/community-hub.js').includes("case 'adminOverview':"), '신고 큐 조회 서버 기능이 없습니다.'],
   [read('functions/community-hub.js').includes("reviewedAtCount"), '운영자 복구 이후 신고 기준을 관리하지 않습니다.'],
