@@ -30,12 +30,13 @@ async function member(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) error('unauthenticated', '로그인이 필요합니다.');
   const db = getDatabase();
-  const [profile, admin] = await Promise.all([db.ref('users/' + uid).get(), db.ref('admins/' + uid).get()]);
+  const [profile, admin, helper, held] = await Promise.all(['users/', 'admins/', 'communityModerators/', 'communitySuspended/'].map(path => db.ref(path + uid).get()));
   if (!profile.exists() && !admin.exists()) error('permission-denied', '회원 프로필이 필요합니다.');
-  if (!admin.exists() && profile.child('status').val() === 'suspended') error('permission-denied', '현재 이용이 정지된 계정입니다.');
+  const onHold = !helper.exists() && Number(held.child('until').val()) > Date.now();
+  if (!admin.exists() && (onHold || profile.child('status').val() === 'suspended')) error('permission-denied', '현재 이용이 정지된 계정입니다.');
   const communityNick = (await db.ref('communityProfiles/' + uid + '/nickname').get()).val();
   const displayName = str(communityNick || ('이웃-' + uid.slice(-5)), 30);
-  return { uid, displayName, isAdmin: admin.exists() };
+  return { uid, displayName, isAdmin: admin.exists() || helper.exists() };
 }
 function publicRoom(id, raw) {
   const game = object(raw);

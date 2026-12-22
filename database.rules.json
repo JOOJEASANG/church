@@ -528,6 +528,18 @@
         "updatedAt"
       ]
     },
+    "communityBlocks": {
+      ".read": false,
+      ".write": false
+    },
+    "communityModerators": {
+      ".read": false,
+      ".write": false
+    },
+    "communitySuspended": {
+      ".read": false,
+      ".write": false
+    },
     "communityNotices": {
       ".read": false,
       ".write": false,

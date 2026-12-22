@@ -502,9 +502,14 @@ async function collectCommunityDeletes(updates, uid) {
   }
   await Promise.all([
     collectNestedAuthorDeletes(updates, 'communityComments', uid),
+    collectNestedAuthorDeletes(updates, 'communityBlocks', uid),
     collectUidMarkers(updates, 'communityReactions', uid),
     collectUidMarkers(updates, 'communityReports', uid)
   ]);
+  // 지워지는 댓글에 남은 신고·검토 기록도 함께 지웁니다.
+  const goneComments = Object.keys(updates).filter(path => /^communityComments\/[^/]+\/[^/]+$/.test(path)).map(path => path.split('/')[2]);
+  for (const id of ownIds) goneComments.push(...Object.keys((await db.ref('communityComments/' + id).get()).val() || {}));
+  for (const key of goneComments) for (const path of ['communityReports', 'communityReportCounts', 'communityModerationQueue']) updates[path + '/' + key] = null;
   // 남의 글에서 사라지는 댓글·공감 수를 함께 줄입니다.
   const removed = {};
   for (const path of Object.keys(updates)) {
@@ -524,7 +529,7 @@ async function collectCommunityDeletes(updates, uid) {
   }));
   updates['communityProfiles/' + uid] = null;
   updates['communityQuota/' + uid] = null;
-  updates['communityNotices/' + uid] = null;
+  for (const path of ['communityNotices', 'communityBlocks', 'communityModerators', 'communitySuspended']) updates[path + '/' + uid] = null;
 }
 
 async function collectQuizDeletes(updates, uid) {
