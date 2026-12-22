@@ -1,7 +1,7 @@
 import { app as firebaseApp, auth } from '/firebase-init.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-functions.js';
-import { esc, toast, day, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
+import { esc, iconLabel, toast, day, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
 
 const call = httpsCallable(getFunctions(firebaseApp, 'asia-northeast3'), 'youthGroup', { timeout: 45000 });
 const app = document.getElementById('app');
@@ -16,6 +16,8 @@ const PRESETS = [
 ];
 const DEPTS = ['중등부', '고등부', '청년부', '연합'];
 const button = (label, action, data = {}, kind = 'outline-btn') => `<button type="button" class="${kind}" data-do="${action}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
+// 휴대폰에서는 아이콘만 보이는 버튼
+const iconButton = (name, label, action, data = {}, kind = 'outline-btn', extra = '') => button(iconLabel(name, label) + extra, action, { ...data }, kind + ' ib').replace('<button ', `<button title="${esc(label)}" `);
 const field = (label, name, attrs = '', value = '') => `<label class="field"><span>${label}</span><input class="input" name="${name}" value="${esc(value)}" required ${attrs}></label>`;
 function show(screen, html) {
   clearTimeout(state.timer);
@@ -47,15 +49,15 @@ async function home() {
 function prayerCard(p, g) {
   return `<article class="note${p.answeredAt ? ' answered' : ''}"><p>${esc(p.body)}</p>${p.answeredAt ? `<p class="answer"><b>응답됐어요</b> ${esc(p.answer)}</p>` : ''}
     <small>${esc(p.name)} · ${day(p.createdAt)}${p.visibility === 'teachers' ? ' · 선생님께만' : ''}</small>
-    <div class="group-actions">${button(p.prayed ? `함께 기도했어요 ${p.count}` : `기도할게요 ${p.count}`, 'pray', { id: p.id }, p.prayed ? 'outline-btn is-on' : 'outline-btn')}
-    ${p.mine && !p.answeredAt ? button('응답됐어요', 'answerPrayer', { id: p.id }) : ''}${p.mine || g.role === 'teacher' ? button('삭제', 'deletePrayer', { id: p.id }, 'text-btn') : ''}</div></article>`;
+    <div class="group-actions">${iconButton('pray', p.prayed ? '함께 기도했어요' : '기도할게요', 'pray', { id: p.id }, p.prayed ? 'outline-btn is-on' : 'outline-btn', `<b>${p.count}</b>`)}
+    ${p.mine && !p.answeredAt ? iconButton('star', '응답됐어요', 'answerPrayer', { id: p.id }) : ''}${p.mine || g.role === 'teacher' ? iconButton('trash', '삭제', 'deletePrayer', { id: p.id }, 'text-btn') : ''}</div></article>`;
 }
 function memberRow(m, g) {
   const teacher = g.role === 'teacher', actions = [];
   if (teacher && !m.owner) {
-    if (m.status !== 'active') actions.push(button('승인', 'setMember', { uid: m.uid, change: 'approve' }, 'primary-btn'));
+    if (m.status !== 'active') actions.push(iconButton('check', '승인', 'setMember', { uid: m.uid, change: 'approve' }, 'primary-btn'));
     else if (g.owner) actions.push(m.role === 'teacher' ? button('학생으로', 'setMember', { uid: m.uid, change: 'student' }) : button('선생님으로', 'setMember', { uid: m.uid, change: 'teacher' }));
-    if (!m.me && (m.role !== 'teacher' || g.owner)) actions.push(button(m.status === 'active' ? '내보내기' : '거절', 'setMember', { uid: m.uid, change: 'remove', name: m.name }, 'text-btn'));
+    if (!m.me && (m.role !== 'teacher' || g.owner)) actions.push(iconButton('remove', m.status === 'active' ? '내보내기' : '거절', 'setMember', { uid: m.uid, change: 'remove', name: m.name }, 'text-btn'));
   }
   return `<li><span><b>${esc(m.name)}</b> <small>${m.status !== 'active' ? '승인 대기' : m.role === 'teacher' ? '선생님' : '학생'}</small></span><span class="group-actions">${actions.join('')}</span></li>`;
 }
@@ -68,7 +70,7 @@ function drawGroup(g, help = false) {
     ${help ? helpBox() : ''}
     ${live ? `<section class="account-panel live-card"><div><span class="overline">지금 열린 모임</span><h2>${esc(live.title)}</h2><p>참여 코드 <strong>${esc(live.code)}</strong></p></div><div class="group-actions">${teacher ? button('진행 화면 열기', 'openMeeting', { id: live.id }, 'primary-btn') : ''}<a class="outline-btn" href="/play/?code=${esc(live.code)}">참여하기</a></div></section>` : ''}
     ${teacher ? `<section class="account-panel"><div class="section-head"><div><h2>모임 열기</h2><p>말씀과 나눔 질문을 고르면 퀴즈까지 준비됩니다.</p></div>${button('모임 준비하기', 'newMeeting', {}, 'primary-btn')}</div>
-      <p>학생 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${button('복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
+      <p>학생 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${iconButton('copy', '초대 코드 복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
       ${g.teacherNotes ? '' : '<p class="group-alert">선생님이 두 명 이상이면 학생이 "선생님들께만" 글을 보낼 수 있습니다. 함께 섬기는 선생님을 초대해주세요.</p>'}</section>` : ''}
     <div class="group-columns wide"><section><h2 class="group-heading">기도</h2>
       <form class="account-panel" data-form="addPrayer"><label class="field"><span class="sr-only">기도제목</span><textarea class="input" name="body" rows="2" minlength="2" maxlength="500" required placeholder="함께 기도할 제목을 적어주세요."></textarea></label>

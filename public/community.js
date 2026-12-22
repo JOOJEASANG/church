@@ -14,6 +14,8 @@ const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],loading:
 let groupLogin=new URL(location.href).searchParams.get('login')==='1';
 const $=(s,p=document)=>p.querySelector(s),$$=(s,p=document)=>[...p.querySelectorAll(s)];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=2#'+n+'"/></svg>';
+const ib=(n,label)=>uiIcon(n)+'<span class="ib-label">'+label+'</span>';
 const cleanError=e=>authMessage(e)||String(e?.message||'요청을 처리하지 못했습니다.').replace(/^FirebaseError:\s*/i,'').replace(/^functions\/[\w-]+:\s*/i,'');
 async function api(action,payload={}){const r=await callHub({action,...payload});return r.data||{};}
 const labels={기도:'함께 기도해요',감사:'함께 감사해요',도움:'도움이 됐어요',질문:'공감해요'};
@@ -35,9 +37,9 @@ function renderFeed(){
 async function refresh(){const uid=state.user?.uid;if(!uid||!state.profile){state.posts=[];renderFeed();return;}try{const r=await api('list');if(auth.currentUser?.uid!==uid)return;state.posts=r.items||[];renderFeed();}catch(e){if(auth.currentUser?.uid===uid)notice(cleanError(e));}}
 function renderProfile(){const box=$('#accountPanel');const actions=$('#accountActions');if(!state.user||!state.profile){box.innerHTML='<div class="empty-state">로그인하면 내 닉네임과 활동을 관리할 수 있습니다.</div>';actions.innerHTML='<button class="primary-btn" type="button" data-action="auth">로그인 · 가입하기</button>';return;}
 box.innerHTML='<h2>'+esc(state.profile.nickname)+'</h2><p>공용 나눔에서는 닉네임만 표시됩니다. 이메일 주소는 다른 사용자에게 공개하지 않습니다.</p><div class="field-row"><input id="nicknameInput" class="input" aria-label="수정할 닉네임" maxlength="20" value="'+esc(state.profile.nickname)+'"><button class="primary-btn" data-action="saveNickname" type="button">변경</button></div><p class="helper-note">실명·전화번호·교회명 공개는 필수가 아닙니다.</p>';
-actions.innerHTML=(state.profile.moderator?'<a class="outline-btn" href="/manage/">운영 관리</a>':'')+'<button class="outline-btn" type="button" data-action="logout">로그아웃</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
+actions.innerHTML=(state.profile.moderator?'<a class="outline-btn ib" href="/manage/" title="운영 관리">'+ib('shield','운영 관리')+'</a>':'')+'<button class="outline-btn ib" type="button" data-action="logout" title="로그아웃">'+ib('logout','로그아웃')+'</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
 }
-function updateAuthState(){const manage=$('#manageLink');if(manage)manage.hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';$('#authAction').textContent=state.user&&state.profile?'내 정보':'로그인 · 가입';renderProfile();renderFeed();}
+function updateAuthState(){const manage=$('#manageLink');if(manage)manage.hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';const authBtn=$('#authAction'),authLabel=state.user&&state.profile?'내 정보':'로그인 · 가입';(authBtn.querySelector('.ib-label')||authBtn).textContent=authLabel;authBtn.title=authLabel;authBtn.querySelector('use')?.setAttribute('href','/icons/ui.svg?v=2#'+(state.user&&state.profile?'user':'login'));renderProfile();renderFeed();}
 function authDialog(mode='login'){
   const login=mode==='login';
   dialog('<h2>크리스천 커뮤니티</h2><p>어느 교회에 다니든 함께할 수 있어요. 교회 직분·전화번호는 필요하지 않습니다.</p>'+
@@ -109,7 +111,7 @@ function compose(kind='기도'){
 }
 function renderComments(){
   const el=$('#commentsArea');if(!el)return;
-  el.innerHTML=state.comments.length?state.comments.map(c=>'<div class="comment-item"><div class="meta"><b>'+esc(c.nickname)+'</b><span>'+esc(age(c.createdAt))+'</span>'+(c.mine?'<button type="button" class="text-btn" data-action="deleteComment" data-comment="'+esc(c.id)+'">삭제</button>':'')+'</div><p>'+esc(c.body)+'</p></div>').join(''):'<p class="helper-note">아직 댓글이 없습니다. 첫 응원이나 경험을 남겨주세요.</p>';
+  el.innerHTML=state.comments.length?state.comments.map(c=>'<div class="comment-item"><div class="meta"><b>'+esc(c.nickname)+'</b><span>'+esc(age(c.createdAt))+'</span>'+(c.mine?'<button type="button" class="text-btn ib" title="댓글 삭제" data-action="deleteComment" data-comment="'+esc(c.id)+'">'+ib('trash','삭제')+'</button>':'')+'</div><p>'+esc(c.body)+'</p></div>').join(''):'<p class="helper-note">아직 댓글이 없습니다. 첫 응원이나 경험을 남겨주세요.</p>';
 }
 async function openPost(id){
   if(!requireUser())return;
@@ -117,9 +119,9 @@ async function openPost(id){
   if(!post)return;
   state.postId=id;
   dialog('<span class="post-kind">'+esc(post.kind)+(post.reported?' · 검토 중':'')+'</span><h2>'+esc(post.title)+'</h2><p class="helper-note">'+esc(post.nickname)+' · '+esc(age(post.createdAt))+'</p><p class="post-body-full">'+esc(post.body)+'</p>'+
-  '<div class="inline-actions"><button type="button" data-action="react">♥ '+esc(labels[post.kind]||'공감해요')+' · '+Number(post.reactions||0)+'</button>'+
-  (post.mine?'<button type="button" data-action="deletePost">내 글 삭제</button>':'<button type="button" data-action="reportPost">신고하기</button>')+
-  (state.profile?.moderator?'<button type="button" data-action="moderatePost">'+(post.reported?'게시물 복구':'게시물 숨기기')+'</button>':'')+'</div><hr style="border:0;border-top:1px solid var(--line)"><h3>댓글</h3><div id="commentsArea"><p>댓글을 불러오는 중입니다...</p></div>'+
+  '<div class="inline-actions"><button class="ib" type="button" data-action="react" title="'+esc(labels[post.kind]||'공감해요')+'">'+ib('heart',esc(labels[post.kind]||'공감해요'))+'<b>'+Number(post.reactions||0)+'</b></button>'+
+  (post.mine?'<button class="ib" type="button" data-action="deletePost" title="내 글 삭제">'+ib('trash','내 글 삭제')+'</button>':'<button class="ib" type="button" data-action="reportPost" title="신고하기">'+ib('flag','신고하기')+'</button>')+
+  (state.profile?.moderator?'<button class="ib" type="button" data-action="moderatePost" title="'+(post.reported?'게시물 복구':'게시물 숨기기')+'">'+(post.reported?ib('eye','게시물 복구'):ib('eye-off','게시물 숨기기'))+'</button>':'')+'</div><hr style="border:0;border-top:1px solid var(--line)"><h3>댓글</h3><div id="commentsArea"><p>댓글을 불러오는 중입니다...</p></div>'+
   '<form class="dialog-form" id="commentForm"><label class="field"><span>댓글 · 조언 · 기도와 격려</span><textarea name="body" maxlength="400" minlength="2" placeholder="연락처 대신 공개 댓글로 소통해주세요." required></textarea></label><button class="primary-btn" type="submit">댓글 남기기</button></form>');
   await refreshComments();
 }

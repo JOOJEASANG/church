@@ -12,6 +12,8 @@ const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value ?? '')
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=2#'+n+'"/></svg>';
+const ib=(n,label)=>uiIcon(n)+'<span class="ib-label">'+label+'</span>';
 const state = { queue: [], recent: [], games: [], filter: 'pending', search: '', busy: false, authorized: false };
 let loadSequence = 0;
 
@@ -34,10 +36,10 @@ function recordCard(item, inQueue) {
     escapeHtml(item.nickname || '이웃') + ' · ' + details + '</p></div>' + statusBadge + '</div>' +
     '<p class="item-excerpt">' + escapeHtml(item.excerpt || '') + '</p>' +
     '<div class="item-actions">' +
-    '<button class="button secondary" type="button" data-action="' + (isHidden ? 'restore' : 'hide') +
-    '" data-id="' + id + '">' + (isHidden ? '게시물 복구' : '게시물 숨김') + '</button>' +
-    '<button class="button danger" type="button" data-action="delete" data-id="' + id +
-    '">영구 삭제</button></div></article>';
+    '<button class="button secondary ib" type="button" title="' + (isHidden ? '복구' : '숨김') + '" data-action="' + (isHidden ? 'restore' : 'hide') +
+    '" data-id="' + id + '">' + (isHidden ? ib('eye', '게시물 복구') : ib('eye-off', '게시물 숨김')) + '</button>' +
+    '<button class="button danger ib" type="button" title="영구 삭제" data-action="delete" data-id="' + id +
+    '">' + ib('trash', '영구 삭제') + '</button></div></article>';
 }
 function gameCard(game) {
   const id = escapeHtml(game.id);
@@ -45,9 +47,9 @@ function gameCard(game) {
     '</h3><p class="item-meta">' + escapeHtml(game.author) + ' · ' + Number(game.stepCount || 0) + '문제 · ' +
     escapeHtml(formatDate(game.updatedAt)) + '</p></div><span class="pill' + (game.hidden ? ' hidden-pill">숨김' : '">표시 중') + '</span></div>' +
     '<p class="item-excerpt">' + escapeHtml([game.description, game.excerpt].filter(Boolean).join(' — ')) + '</p>' +
-    '<div class="item-actions"><button class="button secondary" type="button" data-kind="game" data-action="' + (game.hidden ? 'restore' : 'hide') +
-    '" data-id="' + id + '">' + (game.hidden ? '작품 복구' : '작품 숨김') + '</button>' +
-    '<button class="button danger" type="button" data-kind="game" data-action="delete" data-id="' + id + '">영구 삭제</button></div></article>';
+    '<div class="item-actions"><button class="button secondary ib" type="button" title="' + (game.hidden ? '복구' : '숨김') + '" data-kind="game" data-action="' + (game.hidden ? 'restore' : 'hide') +
+    '" data-id="' + id + '">' + (game.hidden ? ib('eye', '작품 복구') : ib('eye-off', '작품 숨김')) + '</button>' +
+    '<button class="button danger ib" type="button" title="영구 삭제" data-kind="game" data-action="delete" data-id="' + id + '">' + ib('trash', '영구 삭제') + '</button></div></article>';
 }
 function render() {
   const queue = state.queue, recent = state.recent;
