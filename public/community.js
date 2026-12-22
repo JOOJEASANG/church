@@ -158,7 +158,7 @@ async function initializeUser(user,skipRefresh=false){
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=null;updateAuthState();refresh();
     if(e.code==='functions/failed-precondition'){consentDialog();}
-    else if(e.code==='functions/permission-denied'){dialog('<h2>이용 안내</h2><p>'+esc(cleanError(e))+'</p><p>잘못된 조치라고 생각되면 운영자에게 알려주세요.</p><button class="primary-btn" type="button" data-action="logout">로그아웃</button>');}
+    else if(e.code==='functions/permission-denied'){dialog('<h2>이용 안내</h2><p>'+esc(cleanError(e))+'</p><p>잘못된 조치라고 생각되면 <a href="/community-policy.html#contact">운영자에게 문의</a>해주세요.</p><button class="primary-btn" type="button" data-action="logout">로그아웃</button>');}
     else notice(cleanError(e));
   }
 }

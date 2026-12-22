@@ -87,4 +87,4 @@
 @media(max-width:360px){.site-header:has(#manageLink:not([hidden])) .brand small{display:none}.site-header:has(#manageLink:not([hidden])) .brand strong{font-size:14px}.site-header:has(#manageLink:not([hidden])) .brand{gap:7px}}
 .comment-tools{display:flex;margin-left:auto}.comment-item .meta .comment-tools .ib{margin:0;color:var(--muted)}
 .block-item{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px;border-bottom:1px solid var(--line)}.block-item:last-child{border:0}.block-item b,.block-item small{display:block}.block-item small{color:var(--muted)}
-#rules{scroll-margin-top:88px}
+#rules,#contact{scroll-margin-top:88px}
