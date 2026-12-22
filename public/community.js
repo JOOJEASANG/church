@@ -158,6 +158,7 @@ async function initializeUser(user,skipRefresh=false){
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=null;updateAuthState();refresh();
     if(e.code==='functions/failed-precondition'){consentDialog();}
+    else if(e.code==='functions/permission-denied'){dialog('<h2>이용 안내</h2><p>'+esc(cleanError(e))+'</p><p>잘못된 조치라고 생각되면 운영자에게 알려주세요.</p><button class="primary-btn" type="button" data-action="logout">로그아웃</button>');}
     else notice(cleanError(e));
   }
 }
@@ -181,7 +182,7 @@ function compose(kind='자유'){
 }
 function renderComments(){
   const el=$('#commentsArea');if(!el)return;
-  el.innerHTML=state.comments.length?state.comments.map(c=>'<div class="comment-item"><div class="meta"><b>'+esc(c.nickname)+'</b><span>'+esc(age(c.createdAt))+'</span>'+(c.mine?'<button type="button" class="text-btn ib" title="댓글 삭제" data-action="deleteComment" data-comment="'+esc(c.id)+'">'+ib('trash','삭제')+'</button>':'')+'</div><p>'+esc(c.body)+'</p></div>').join(''):'<p class="helper-note">아직 댓글이 없습니다. 첫 응원이나 경험을 남겨주세요.</p>';
+  el.innerHTML=state.comments.length?state.comments.map(c=>'<div class="comment-item"><div class="meta"><b>'+esc(c.nickname)+'</b><span>'+esc(age(c.createdAt))+'</span>'+(c.hidden?'<span>검토 중</span>':'')+(state.profile&&!c.mine?'<span class="comment-tools"><button type="button" class="text-btn ib" title="댓글 신고" data-action="reportPost" data-comment="'+esc(c.id)+'">'+ib('flag','신고')+'</button><button type="button" class="text-btn ib" title="이 사람 차단" data-action="block" data-comment="'+esc(c.id)+'">'+ib('remove','차단')+'</button></span>':'')+(c.mine?'<button type="button" class="text-btn ib" title="댓글 삭제" data-action="deleteComment" data-comment="'+esc(c.id)+'">'+ib('trash','삭제')+'</button>':'')+'</div><p>'+esc(c.body)+'</p></div>').join(''):'<p class="helper-note">아직 댓글이 없습니다. 첫 응원이나 경험을 남겨주세요.</p>';
 }
 async function openPost(id){
   const post=[...state.feed.items||[],...state.posts,...state.popular].find(p=>p.id===id)||(await api('post',{id})).item;
@@ -191,7 +192,7 @@ async function openPost(id){
   dialog('<span class="post-kind">'+esc(post.kind)+(post.reported?' · 검토 중':'')+'</span><h2>'+esc(post.title)+'</h2><p class="helper-note">'+esc(post.nickname)+' · '+esc(age(post.createdAt))+'</p><p class="post-body-full">'+linkify(post.body)+'</p>'+
   '<div class="inline-actions"><button class="ib" type="button" data-action="react" title="'+esc(labels[post.kind]||'공감해요')+'">'+ib('heart',esc(labels[post.kind]||'공감해요'))+'<b>'+Number(post.reactions||0)+'</b></button>'+
   (post.open?'<button class="ib" type="button" data-action="sharePost" title="공유하기">'+ib('share','공유하기')+'</button>':'')+
-  (post.mine?'<button class="ib" type="button" data-action="deletePost" title="내 글 삭제">'+ib('trash','내 글 삭제')+'</button>':'<button class="ib" type="button" data-action="reportPost" title="신고하기">'+ib('flag','신고하기')+'</button>')+
+  (post.mine?'<button class="ib" type="button" data-action="deletePost" title="내 글 삭제">'+ib('trash','내 글 삭제')+'</button>':'<button class="ib" type="button" data-action="reportPost" title="신고하기">'+ib('flag','신고하기')+'</button>'+(member?'<button class="ib" type="button" data-action="block" title="이 사람 차단">'+ib('remove','차단하기')+'</button>':''))+
   (state.profile?.moderator?'<button class="ib" type="button" data-action="moderatePost" title="'+(post.reported?'게시물 복구':'게시물 숨기기')+'">'+(post.reported?ib('eye','게시물 복구'):ib('eye-off','게시물 숨기기'))+'</button>':'')+'</div><hr style="border:0;border-top:1px solid var(--line)"><h3>댓글</h3><div id="commentsArea"><p>댓글을 불러오는 중입니다...</p></div>'+
   (!member?'<button class="primary-btn" type="button" data-action="auth">로그인하고 댓글 쓰기</button>':'<form class="dialog-form" id="commentForm"><label class="field"><span>댓글'+(post.open?' (누구나 볼 수 있어요)':'')+'</span><textarea name="body" maxlength="400" minlength="2" placeholder="연락처 대신 공개 댓글로 소통해주세요." required></textarea></label><button class="primary-btn" type="submit">댓글 남기기</button></form>'));
   if(state.notices.items.some(n=>n.id===id&&!n.read))api('readNotice',{id}).then(()=>{const n=state.notices.items.find(n=>n.id===id);if(n&&!n.read){n.read=true;state.notices.unread--;renderNotices();}}).catch(()=>{});
@@ -208,7 +209,13 @@ async function sharePost(){
   await navigator.clipboard.writeText(url);notice('글 주소를 복사했습니다.');
 }
 async function refreshComments(){if(!state.postId)return;try{const r=await api('comments',{id:state.postId});state.comments=r.items||[];renderComments();}catch(e){notice(cleanError(e));}}
-async function reportDialog(){if(!state.postId)return;dialog('<h2>게시물 신고</h2><p>스팸, 개인정보 노출, 부적절한 글을 알려주세요. 다수 신고된 글은 자동으로 검토 상태로 전환됩니다.</p><form id="reportForm" class="dialog-form"><label class="field"><span>신고 사유</span><select name="reason">'+['스팸·광고','부적절한 표현','개인정보 노출','기타'].map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></label><button class="primary-btn" type="submit">신고하기</button></form>');}
+async function reportDialog(comment=''){if(!state.postId)return;dialog('<h2>'+(comment?'댓글':'게시물')+' 신고</h2><p>스팸, 개인정보 노출, 부적절한 내용을 알려주세요. 세 명이 신고하면 운영자가 확인할 때까지 자동으로 숨겨집니다.</p><form id="reportForm" class="dialog-form"><input type="hidden" name="commentId" value="'+esc(comment)+'"><label class="field"><span>신고 사유</span><select name="reason">'+['스팸·광고','부적절한 표현','개인정보 노출','기타'].map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></label><button class="primary-btn" type="submit">신고하기</button></form>');}
+async function blocksDialog(){
+  if(!requireUser())return;
+  dialog('<h2>차단한 사람</h2><div id="blockList"><p>불러오는 중입니다...</p></div>');
+  const {items}=await api('blocks'),el=$('#blockList');if(!el)return;
+  el.innerHTML=items.length?items.map(b=>'<div class="block-item"><span><b>'+esc(b.nickname)+'</b><small>'+esc(age(b.createdAt))+' 차단</small></span><button class="outline-btn" type="button" data-action="unblock" data-id="'+esc(b.id)+'">차단 풀기</button></div>').join(''):'<p class="helper-note">차단한 사람이 없습니다.</p>';
+}
 async function doDeleteAccount(){
   if(!requireUser())return;
   if(!confirm('계정과 작성한 공개 나눔 및 게임 데이터가 영구적으로 삭제됩니다. 탈퇴하시겠습니까?'))return;
@@ -247,7 +254,13 @@ document.addEventListener('click',async ev=>{
       case 'deleteAccount':await doDeleteAccount();break;
       case 'react':{const id=state.postId;if(!id||!requireUser())break;const v=await api('react',{id});notice(v.added?'마음을 전했습니다.':'이미 참여한 게시물입니다.');closeDialog();await refresh();break;}
       case 'deletePost':{if(!state.postId||!confirm('이 게시물을 삭제하시겠습니까?'))break;await api('delete',{id:state.postId});closeDialog();await refresh();notice('삭제했습니다.');break;}
-      case 'reportPost':if(requireUser())await reportDialog();break;
+      case 'reportPost':if(requireUser())await reportDialog(t.dataset.comment);break;
+      case 'block':{
+        if(!requireUser()||!confirm('이 사람의 글과 댓글이 나에게 보이지 않게 됩니다. 상대에게는 알리지 않아요. 차단할까요?'))break;
+        await api('block',{id:state.postId,commentId:t.dataset.comment||''});notice('차단했습니다. 내 정보에서 풀 수 있어요.');
+        if(t.dataset.comment)await refreshComments();else closeDialog();await refresh();break;}
+      case 'blocks':await blocksDialog();break;
+      case 'unblock':await api('unblock',{id:t.dataset.id});await blocksDialog();await refresh();break;
       case 'moderatePost':{
         const p=state.post;
         if(!p)break;
@@ -283,7 +296,7 @@ document.addEventListener('submit',async ev=>{
       await api('comment',{id:state.postId,body:form.elements.body.value});form.reset();await refreshComments();await refresh();notice('댓글이 등록되었습니다.');
     }
     else if(form.id==='reportForm'){
-      await api('report',{id:state.postId,reason:form.elements.reason.value});closeDialog();await refresh();notice('신고가 접수되었습니다.');
+      await api('report',{id:state.postId,commentId:form.elements.commentId.value,reason:form.elements.reason.value});closeDialog();await refresh();notice('신고가 접수되었습니다.');
     }
   }catch(e){notice(cleanError(e));}
   finally{if(btn)btn.disabled=false;}

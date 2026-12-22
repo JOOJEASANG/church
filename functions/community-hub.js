@@ -10,6 +10,8 @@ const REASONS = new Set(['스팸·광고', '부적절한 표현', '개인정보 
 const LISTS = new Set(['list', 'search', 'popular']);
 const MODERATION_QUEUE_LIMIT = 80;
 const MODERATION_RECENT_LIMIT = 60;
+const FOREVER = 253370764800000; // 기한 없는 정지
+const SUSPEND_DAYS = new Set([1, 7, 30, 0]);
 const PER_DAY = { create: 5, comment: 25, report: 15 };
 function trim(v, n) { return String(v ?? '').trim().slice(0, n); }
 function bad(message, code = 'invalid-argument') { throw new HttpsError(code, message); }
@@ -25,7 +27,9 @@ async function member(request, initialize = false) {
   const uid = request.auth?.uid;
   if (!uid) bad('로그인 후 이용할 수 있습니다.', 'unauthenticated');
   const db = getDatabase();
-  const [profile, admin] = await Promise.all([db.ref('users/' + uid).get(), db.ref('admins/' + uid).get()]);
+  const [profile, admin, helper, suspended] = await Promise.all(
+    ['users/', 'admins/', 'communityModerators/', 'communitySuspended/'].map(path => db.ref(path + uid).get()));
+  const isModerator = admin.exists() || helper.exists();
   let exists = profile.exists();
   if (initialize && !exists && !admin.exists()) {
     if (request.data?.agreed !== true) bad('이용 안내와 개인정보 처리 내용을 확인하고 동의해주세요.', 'failed-precondition');
@@ -41,13 +45,16 @@ async function member(request, initialize = false) {
   }
   if (!exists && !admin.exists()) bad('회원 프로필을 먼저 등록해주세요.', 'failed-precondition');
   if (!admin.exists() && profile.child('status').val() === 'suspended') bad('이용이 정지된 계정입니다.', 'permission-denied');
+  const until = Number(suspended.child('until').val()) || 0;
+  if (!isModerator && until > Date.now()) bad((until >= FOREVER ? '이용이 정지된 계정입니다.'
+    : new Date(until + 9*3600000).toISOString().slice(0, 16).replace('T', ' ') + '까지 이용이 정지된 계정입니다.') + ' 사유: ' + trim(suspended.child('reason').val(), 40), 'permission-denied');
   const nicknameSnap = await db.ref('communityProfiles/' + uid).get();
   let nickname = trim(nicknameSnap.child('nickname').val(), 24);
   if (!nickname) {
     nickname = nickFallback(uid);
     if (initialize) await db.ref('communityProfiles/' + uid).update({nickname, updatedAt:Date.now()});
   }
-  return { uid, nickname, isModerator: admin.exists(), status: profile.child('status').val() || 'pending' };
+  return { uid, nickname, isModerator, isSuper: admin.child('role').val() === 'super', status: profile.child('status').val() || 'pending' };
 }
 async function quota(uid, action, limit = PER_DAY[action]) {
   const now=Date.now(), day=dateKey(now);
@@ -127,10 +134,27 @@ function listing(action, d, who) {
   if (action === 'popular') return popular(who);
   return action === 'search' ? search(d, who) : feed({...who, kind:d.kind, before:d.before});
 }
-async function commentRows(id, uid) {
+// 차단한 사람의 글과 댓글은 나에게만 보이지 않습니다.
+async function blockedBy(uid) {
+  const out = new Set();
+  (await getDatabase().ref('communityBlocks/' + uid).get()).forEach(c => { out.add(c.child('authorUid').val()); });
+  return out;
+}
+// 신고·숨김·정지·차단이 가리키는 글이나 댓글을 찾습니다.
+async function target(d, m) {
+  const id = validId(d.id), post = await readPost(id, m);
+  if (!d.commentId) return {key:id, path:'communityPosts/' + id, value:post, card:{title:trim(post.title,70), kind:trim(post.kind,12), nickname:trim(post.nickname||'이웃',24), excerpt:trim(post.body,200)}};
+  const key = validId(d.commentId), path = 'communityComments/' + id + '/' + key, value = (await getDatabase().ref(path).get()).val();
+  if (!value) bad('삭제된 댓글입니다.', 'not-found');
+  return {key, path, value, card:{title:trim(post.title,70), kind:'댓글', postId:id, nickname:trim(value.nickname||'이웃',24), excerpt:trim(value.body,200)}};
+}
+function reviewPaths(key) { return Object.fromEntries(['communityReports/', 'communityReportCounts/', 'communityModerationQueue/'].map(p => [p + key, null])); }
+async function commentRows(id, uid, moderator = false, blocked = new Set()) {
   const snap = await getDatabase().ref('communityComments/' + id).orderByChild('createdAt').limitToLast(35).get();
   const rows = [];
-  snap.forEach(c => { const v = c.val() || {}; rows.push({id:c.key, body:v.body, nickname:v.nickname || '이웃', createdAt:v.createdAt || 0, mine:Boolean(uid) && v.authorUid === uid}); });
+  snap.forEach(c => { const v = c.val() || {}, mine = Boolean(uid) && v.authorUid === uid;
+    if (blocked.has(v.authorUid) || (v.hidden && !mine && !moderator)) return;
+    rows.push({hidden:v.hidden === true, id:c.key, body:v.body, nickname:v.nickname || '이웃', createdAt:v.createdAt || 0, mine}); });
   return rows.sort((a, b) => a.createdAt - b.createdAt);
 }
 // 로그인하지 않은 방문자는 공개 게시판의 숨기지 않은 글만 읽을 수 있습니다.
@@ -153,6 +177,23 @@ async function callable(request) {
   const m=await member(request, action==='profile');
   switch(action) {
     case 'profile': return {nickname:m.nickname, moderator:m.isModerator, status:m.status};
+    case 'block': {
+      const {value,card}=await target(d,m), ref=db.ref('communityBlocks/'+m.uid), snap=await ref.get();
+      if(value.authorUid===m.uid)bad('나를 차단할 수는 없습니다.');
+      if(snap.numChildren()>=200)bad('차단은 200명까지 할 수 있습니다.','resource-exhausted');
+      let known=false;snap.forEach(c=>{if(c.child('authorUid').val()===value.authorUid)known=true;});
+      if(!known)await ref.push({authorUid:value.authorUid,nickname:card.nickname,createdAt:Date.now()});
+      return {ok:true};
+    }
+    case 'blocks': {
+      const items=[];
+      (await db.ref('communityBlocks/'+m.uid).get()).forEach(c=>{items.push({id:c.key,nickname:trim(c.child('nickname').val()||'이웃',24),createdAt:Number(c.child('createdAt').val())||0});});
+      return {items:items.reverse()};
+    }
+    case 'unblock': {
+      await db.ref('communityBlocks/'+m.uid+'/'+validId(d.id)).remove();
+      return {ok:true};
+    }
     case 'setNickname': {
       const nickname=trim(d.nickname,24);
       if(nickname.length<2 || nickname.length>20 || !/^[\p{L}\p{N}\s_-]+$/u.test(nickname))
@@ -161,8 +202,10 @@ async function callable(request) {
       await db.ref('communityProfiles/'+m.uid).set({nickname,updatedAt:Date.now()});
       return {nickname};
     }
-    case 'list': case 'search': case 'popular':
-      return listing(action, d, {guest:false, uid:m.uid, moderator:m.isModerator, see:p=>!p.hidden || m.isModerator || p.authorUid===m.uid});
+    case 'list': case 'search': case 'popular': {
+      const blocked=await blockedBy(m.uid);
+      return listing(action, d, {guest:false, uid:m.uid, moderator:m.isModerator, see:p=>!blocked.has(p.authorUid) && (!p.hidden || m.isModerator || p.authorUid===m.uid)});
+    }
     case 'notices': {
       const snap=await db.ref('communityNotices/'+m.uid).orderByChild('at').limitToLast(30).get();
       const items=[];
@@ -194,7 +237,9 @@ async function callable(request) {
     case 'delete': {
       const id=validId(d.id), p=await readPost(id,m);
       if(p.authorUid!==m.uid&&!m.isModerator)bad('본인 게시물만 삭제할 수 있습니다.','permission-denied');
+      const commentKeys=Object.keys((await db.ref('communityComments/'+id).get()).val()||{});
       await db.ref().update({
+        ...Object.assign({},...commentKeys.map(reviewPaths)),
         ['communityPosts/'+id]:null,
         ['communityComments/'+id]:null,
         ['communityReactions/'+id]:null,
@@ -215,7 +260,7 @@ async function callable(request) {
     case 'comments': {
       const id=validId(d.id);
       await readPost(id,m);
-      return {items:await commentRows(id,m.uid)};
+      return {items:await commentRows(id,m.uid,m.isModerator,await blockedBy(m.uid))};
     }
     case 'comment': {
       const id=validId(d.id), p=await readPost(id,m), body=trim(d.body,400);
@@ -227,7 +272,7 @@ async function callable(request) {
       await ref.set({body,authorUid:m.uid,nickname:m.nickname,createdAt:Date.now()});
       await db.ref('communityPosts/'+id+'/comments').transaction(n=>(Number(n)||0)+1);
       // 글마다 알림 하나를 두고 읽지 않은 댓글 수만 늘립니다. 누가 썼는지는 저장하지 않습니다.
-      if(p.authorUid!==m.uid)await db.ref('communityNotices/'+p.authorUid+'/'+id)
+      if(p.authorUid!==m.uid&&!(await blockedBy(p.authorUid)).has(m.uid))await db.ref('communityNotices/'+p.authorUid+'/'+id)
         .transaction(v=>({title:trim(p.title,70),count:(v&&!v.read?Number(v.count)||0:0)+1,at:Date.now(),read:false}),undefined,false);
       return {id:ref.key};
     }
@@ -236,15 +281,15 @@ async function callable(request) {
       const p=await readPost(id,m), snap=await db.ref('communityComments/'+id+'/'+commentId).get();
       if(!snap.exists())bad('삭제된 댓글입니다.','not-found');
       if(snap.child('authorUid').val()!==m.uid&&!m.isModerator&&p.authorUid!==m.uid)bad('댓글을 삭제할 권한이 없습니다.','permission-denied');
-      await db.ref('communityComments/'+id+'/'+commentId).remove();
+      await db.ref().update({['communityComments/'+id+'/'+commentId]:null,...reviewPaths(commentId)});
       await db.ref('communityPosts/'+id+'/comments').transaction(n=>Math.max(0,(Number(n)||0)-1));
       return {ok:true};
     }
     case 'report': {
-      const id=validId(d.id), reason=trim(d.reason,40);
+      const reason=trim(d.reason,40);
       if(!REASONS.has(reason))bad('신고 사유를 선택해주세요.');
-      const p=await readPost(id,m);
-      if(p.authorUid===m.uid)bad('본인 게시물은 신고할 수 없습니다.');
+      const {key:id,path,value:p,card}=await target(d,m);
+      if(p.authorUid===m.uid)bad('내가 쓴 글이나 댓글은 신고할 수 없습니다.');
       await quota(m.uid,'report');
       const marker=await db.ref('communityReports/'+id+'/'+m.uid).transaction(current=>current?undefined:{reason,createdAt:Date.now()},undefined,false);
       if(marker.committed){
@@ -254,14 +299,13 @@ async function callable(request) {
           const previous=obj(current), baseline=Math.max(0,Number(previous.reviewedAtCount)||0);
           const autoHide=count-baseline>=3;
           return {
-            title:trim(p.title,70), kind:trim(p.kind,12), nickname:trim(p.nickname||'이웃',24),
-            excerpt:trim(p.body,200), reportCount:count, lastReason:reason,
+            ...card, reportCount:count, lastReason:reason,
             hidden:Boolean(p.hidden)||Boolean(previous.hidden)||autoHide,
             status:'pending', updatedAt:Date.now(), reviewedAtCount:baseline
           };
         },undefined,false);
         if(review.snapshot.child('hidden').val()===true)
-          await db.ref('communityPosts/'+id+'/hidden').set(true);
+          await db.ref(path+'/hidden').set(true);
       }
       return {ok:true,reported:marker.committed};
     }
@@ -276,7 +320,7 @@ async function callable(request) {
         const v=obj(child.val());
         queue.push({
           id:child.key, title:trim(v.title,70),kind:trim(v.kind,12),
-          nickname:trim(v.nickname,24), excerpt:trim(v.excerpt,200),
+          nickname:trim(v.nickname,24), excerpt:trim(v.excerpt,200), postId:v.postId||null,
           reports:Math.max(0,Number(v.reportCount)||0), reason:trim(v.lastReason,40),
           hidden:v.hidden===true,status:v.status==='resolved'?'resolved':'pending',
           updatedAt:Number(v.updatedAt)||0
@@ -293,22 +337,26 @@ async function callable(request) {
       });
       queue.sort((a,b)=>b.updatedAt-a.updatedAt);
       recent.sort((a,b)=>b.createdAt-a.createdAt);
-      return {queue,recent,limits:{queue:MODERATION_QUEUE_LIMIT,recent:MODERATION_RECENT_LIMIT}};
+      const suspended=[],now=Date.now();
+      (await db.ref('communitySuspended').get()).forEach(c=>{const v=c.val();if(Number(v.until)>now)suspended.push({id:c.key,nickname:trim(v.nickname,24),reason:trim(v.reason,40),until:Number(v.until)>=FOREVER?0:Number(v.until),at:Number(v.at)||0});});
+      suspended.sort((a,b)=>b.at-a.at);
+      const moderators=[];
+      if(m.isSuper)(await db.ref('communityModerators').get()).forEach(c=>{moderators.push({id:c.key,name:trim(c.child('name').val(),80),email:trim(c.child('email').val(),254)});});
+      return {queue,recent,suspended,canManage:m.isSuper,moderators,limits:{queue:MODERATION_QUEUE_LIMIT,recent:MODERATION_RECENT_LIMIT}};
     }
     case 'moderate': {
       if(!m.isModerator)bad('관리자만 사용할 수 있습니다.','permission-denied');
       if(typeof d.hidden!=='boolean')bad('게시물 처리 상태가 올바르지 않습니다.');
-      const id=validId(d.id), p=await readPost(id,m), hidden=d.hidden;
+      const {key:id,path,card}=await target(d,m), hidden=d.hidden;
       const [countSnap,queueSnap]=await Promise.all([
         db.ref('communityReportCounts/'+id).get(),
         db.ref('communityModerationQueue/'+id).get()
       ]);
       const count=Math.max(0,Number(countSnap.val())||0), prev=obj(queueSnap.val());
       await db.ref().update({
-        ['communityPosts/'+id+'/hidden']:hidden,
+        [path+'/hidden']:hidden,
         ['communityModerationQueue/'+id]:{
-          title:trim(p.title,70),kind:trim(p.kind,12),nickname:trim(p.nickname||'이웃',24),
-          excerpt:trim(p.body,200),reportCount:count,
+          ...card,reportCount:count,
           lastReason:trim(prev.lastReason,40),hidden,
           status:hidden?'pending':'resolved',updatedAt:Date.now(),
           reviewedAtCount:hidden?Math.max(0,Number(prev.reviewedAtCount)||0):count
@@ -317,6 +365,44 @@ async function callable(request) {
       await db.ref('communityModerationLog').push().set({
         postId:id,actorUid:m.uid,action:hidden?'hide':'restore',createdAt:Date.now()
       });
+      return {ok:true};
+    }
+    case 'suspend': {
+      if(!m.isModerator)bad('운영자만 사용할 수 있습니다.','permission-denied');
+      const days=Number(d.days),reason=trim(d.reason,40);
+      if(!SUSPEND_DAYS.has(days)||d.days===''||d.days==null)bad('정지 기간을 선택해주세요.');
+      if(!REASONS.has(reason))bad('정지 사유를 선택해주세요.');
+      const {value,card}=await target(d,m),uid=value.authorUid;
+      const staff=await Promise.all(['admins/','communityModerators/'].map(p=>db.ref(p+uid).get()));
+      if(staff.some(x=>x.exists()))bad('운영자 계정은 정지할 수 없습니다.','failed-precondition');
+      await db.ref('communitySuspended/'+uid).set({until:days?Date.now()+days*86400000:FOREVER,reason,nickname:card.nickname,at:Date.now()});
+      await db.ref('communityModerationLog').push().set({targetUid:uid,actorUid:m.uid,action:'suspend',days,createdAt:Date.now()});
+      return {ok:true};
+    }
+    case 'unsuspend': {
+      if(!m.isModerator)bad('운영자만 사용할 수 있습니다.','permission-denied');
+      const uid=validId(d.id);
+      await db.ref('communitySuspended/'+uid).remove();
+      await db.ref('communityModerationLog').push().set({targetUid:uid,actorUid:m.uid,action:'unsuspend',createdAt:Date.now()});
+      return {ok:true};
+    }
+    // 커뮤니티 운영자는 게시판만 관리합니다. 이전 교회 회원 자료를 볼 수 있는 admins와 분리합니다.
+    case 'addModerator': {
+      if(!m.isSuper)bad('최고관리자만 운영자를 정할 수 있습니다.','permission-denied');
+      const email=trim(d.email,254).toLowerCase();
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))bad('이메일 주소를 확인해주세요.');
+      const user=await getAuth().getUserByEmail(email).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e;});
+      if(!user||!(await db.ref('users/'+user.uid).get()).exists())bad('이 이메일로 가입한 회원이 없습니다. 먼저 가입하도록 안내해주세요.','not-found');
+      if((await db.ref('admins/'+user.uid).get()).exists())bad('이미 관리자인 계정입니다.','already-exists');
+      await db.ref().update({['communityModerators/'+user.uid]:{name:trim(user.displayName||'운영자',80),email,at:Date.now()},['communitySuspended/'+user.uid]:null});
+      await db.ref('communityModerationLog').push().set({targetUid:user.uid,actorUid:m.uid,action:'addModerator',createdAt:Date.now()});
+      return {ok:true};
+    }
+    case 'removeModerator': {
+      if(!m.isSuper)bad('최고관리자만 운영자를 정할 수 있습니다.','permission-denied');
+      const uid=validId(d.id);
+      await db.ref('communityModerators/'+uid).remove();
+      await db.ref('communityModerationLog').push().set({targetUid:uid,actorUid:m.uid,action:'removeModerator',createdAt:Date.now()});
       return {ok:true};
     }
     default: bad('지원하지 않는 요청입니다.');

@@ -189,4 +189,67 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
       await Promise.allSettled([writer,other].map(uid=>auth.deleteUser(uid)));
     }
   });
+  test('차단, 댓글 신고, 이용 정지, 커뮤니티 운영자', async()=>{
+    const people=['a','b','c','d','e','boss'].map(x=>ids[4]+'-safe-'+x),[a,b,c,d,e,boss]=people;
+    let post;
+    try{
+      for(const uid of people){await auth.createUser({uid,email:uid+'@example.test'});await req(uid,'profile',{agreed:true});}
+      await db.ref('admins/'+boss).set({name:'대표',role:'super'});
+      post=(await req(a,'create',{kind:'자유',title:'안전 기능 시험 글',body:'차단과 신고를 확인하는 글입니다.'})).id;
+      const say=async(uid,body)=>(await req(uid,'comment',{id:post,body})).id;
+      const has=async(uid,cid)=>(await req(uid,'comments',{id:post})).items.some(x=>x.id===cid);
+      const rude=await say(b,'나쁜 댓글입니다');
+      // 차단: 나에게만 보이지 않고 알림도 오지 않습니다.
+      await req(a,'readNotice',{id:post});
+      await req(a,'block',{id:post,commentId:rude});await req(a,'block',{id:post,commentId:rude});
+      assert.equal(await has(a,rude),false);assert.equal(await has(c,rude),true);
+      await say(b,'또 쓴 댓글');assert.equal((await req(a,'notices')).unread,0);
+      await req(b,'block',{id:post});
+      assert.ok(!(await req(b,'list')).items.some(p=>p.id===post));
+      await shouldFail('invalid-argument',()=>req(a,'block',{id:post}));
+      const blocks=(await req(a,'blocks')).items;
+      assert.equal(blocks.length,1);assert.ok(!JSON.stringify(blocks).includes(b));
+      await req(a,'unblock',{id:blocks[0].id});assert.equal(await has(a,rude),true);
+      // 댓글 신고 세 건이면 숨기고, 글은 그대로 둡니다.
+      await shouldFail('invalid-argument',()=>req(b,'report',{id:post,commentId:rude,reason:'기타'}));
+      for(const uid of [a,c,d])await req(uid,'report',{id:post,commentId:rude,reason:'부적절한 표현'});
+      assert.equal(await has(c,rude),false);assert.equal(await has(boss,rude),true);
+      assert.equal((await _testing.callable({data:{action:'comments',id:post}})).items.some(x=>x.id===rude),false);
+      assert.ok((await req(c,'list')).items.some(p=>p.id===post));
+      // 운영자 지정은 최고관리자만, 권한은 게시판에만.
+      await shouldFail('permission-denied',()=>req(a,'addModerator',{email:e+'@example.test'}));
+      await shouldFail('not-found',()=>req(boss,'addModerator',{email:'nobody@example.test'}));
+      await req(boss,'addModerator',{email:(e+'@example.test').toUpperCase()});
+      assert.equal((await db.ref('admins/'+e).get()).exists(),false);
+      const view=await req(e,'adminOverview');
+      assert.equal(view.canManage,false);assert.equal(view.moderators.length,0);
+      const row=view.queue.find(x=>x.id===rude);
+      assert.equal(row.kind,'댓글');assert.equal(row.postId,post);assert.equal(row.hidden,true);
+      await shouldFail('permission-denied',()=>req(e,'addModerator',{email:a+'@example.test'}));
+      await shouldFail('permission-denied',()=>req(e,'removeModerator',{id:e}));
+      await req(e,'moderate',{id:post,commentId:rude,hidden:false});assert.equal(await has(c,rude),true);
+      // 이용 정지
+      await shouldFail('permission-denied',()=>req(a,'suspend',{id:post,commentId:rude,days:7,reason:'기타'}));
+      await shouldFail('invalid-argument',()=>req(e,'suspend',{id:post,commentId:rude,days:3,reason:'기타'}));
+      await shouldFail('invalid-argument',()=>req(e,'suspend',{id:post,commentId:rude,reason:'기타'}));
+      const staff=await say(boss,'안내 댓글입니다');
+      await shouldFail('failed-precondition',()=>req(e,'suspend',{id:post,commentId:staff,days:7,reason:'기타'}));
+      await req(e,'suspend',{id:post,commentId:rude,days:7,reason:'부적절한 표현'});
+      await assert.rejects(()=>req(b,'profile'),x=>x.code==='permission-denied'&&/까지 이용이 정지/.test(x.message)&&/부적절한 표현/.test(x.message));
+      const held=(await req(boss,'adminOverview'));
+      assert.ok(held.suspended.some(x=>x.id===b));assert.ok(held.moderators.some(x=>x.id===e));
+      const {escapeRoom}=require('../escape-room.js'),{youthGroup}=require('../youth-group.js');
+      for(const f of [escapeRoom,youthGroup])await assert.rejects(()=>f.run({auth:{uid:b},data:{action:'mine'}}),x=>x.code==='permission-denied'&&/정지/.test(x.message));
+      await db.ref('communitySuspended/'+b+'/until').set(Date.now()-1);await req(b,'profile');
+      await req(e,'suspend',{id:post,commentId:rude,days:0,reason:'기타'});await shouldFail('permission-denied',()=>req(b,'list'));
+      await req(e,'unsuspend',{id:b});await req(b,'profile');
+      await req(boss,'removeModerator',{id:e});await shouldFail('permission-denied',()=>req(e,'adminOverview'));
+      await req(b,'deleteComment',{id:post,commentId:rude});
+      assert.equal((await db.ref('communityModerationQueue/'+rude).get()).exists(),false);
+    }finally{
+      if(post)await req(boss,'delete',{id:post}).catch(()=>{});
+      await Promise.all(people.flatMap(uid=>['users/','admins/','communityProfiles/','communityQuota/','communityNotices/','communityBlocks/','communityModerators/','communitySuspended/'].map(p=>db.ref(p+uid).remove())));
+      await Promise.allSettled(people.map(uid=>auth.deleteUser(uid)));
+    }
+  });
 }
