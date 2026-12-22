@@ -1,4 +1,5 @@
 import { app, auth } from '/firebase-init.js';
+import { authMessage, inAppBrowser, IN_APP_MESSAGE } from '/auth-errors.js';
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut,
   GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult
@@ -137,16 +138,17 @@ $('#loginForm').addEventListener('submit', async event => {
     await signInWithEmailAndPassword(auth, form.elements.email.value.trim(), form.elements.password.value);
     form.reset();
   } catch (error) {
-    announce('로그인 실패: ' + String(error?.message || '계정 정보를 확인해주세요.'));
+    announce('로그인 실패: ' + String(authMessage(error) || error?.message || '계정 정보를 확인해주세요.'));
   } finally { button.disabled = false; }
 });
 $('#googleLogin').addEventListener('click', async () => {
+  if (inAppBrowser()) { announce(IN_APP_MESSAGE); return; }
   const button = $('#googleLogin'); button.disabled = true;
   try { await signInWithPopup(auth, new GoogleAuthProvider()); }
   catch (error) {
     if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(error?.code)) {
       await signInWithRedirect(auth, new GoogleAuthProvider()).catch(e => announce('Google 로그인 실패: ' + e.message));
-    } else announce('Google 로그인 실패: ' + String(error?.message || '계정 정보를 확인해주세요.'));
+    } else announce('Google 로그인 실패: ' + String(authMessage(error) || error?.message || '계정 정보를 확인해주세요.'));
   } finally { button.disabled = false; }
 });
 $('#logoutBtn').addEventListener('click', () => signOut(auth).catch(e => announce(e.message)));

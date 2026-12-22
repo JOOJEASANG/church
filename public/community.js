@@ -1,4 +1,5 @@
 import { app, auth } from '/firebase-init.js';
+import { authMessage, inAppBrowser, IN_APP_MESSAGE } from '/auth-errors.js';
 import {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   updateProfile, signOut, sendPasswordResetEmail, GoogleAuthProvider,
@@ -13,7 +14,7 @@ const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],loading:
 let groupLogin=new URL(location.href).searchParams.get('login')==='1';
 const $=(s,p=document)=>p.querySelector(s),$$=(s,p=document)=>[...p.querySelectorAll(s)];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const cleanError=e=>String(e?.message||'요청을 처리하지 못했습니다.').replace(/^FirebaseError:\s*/i,'').replace(/^functions\/[\w-]+:\s*/i,'');
+const cleanError=e=>authMessage(e)||String(e?.message||'요청을 처리하지 못했습니다.').replace(/^FirebaseError:\s*/i,'').replace(/^functions\/[\w-]+:\s*/i,'');
 async function api(action,payload={}){const r=await callHub({action,...payload});return r.data||{};}
 const labels={기도:'함께 기도해요',감사:'함께 감사해요',도움:'도움이 됐어요',질문:'공감해요'};
 function notice(message){const root=$('#toastRoot');root.textContent='';const box=document.createElement('div');box.className='toast';box.textContent=message;root.append(box);clearTimeout(notice.timer);notice.timer=setTimeout(()=>box.remove(),3500);}
@@ -36,7 +37,7 @@ function renderProfile(){const box=$('#accountPanel');const actions=$('#accountA
 box.innerHTML='<h2>'+esc(state.profile.nickname)+'</h2><p>공용 나눔에서는 닉네임만 표시됩니다. 이메일 주소는 다른 사용자에게 공개하지 않습니다.</p><div class="field-row"><input id="nicknameInput" class="input" aria-label="수정할 닉네임" maxlength="20" value="'+esc(state.profile.nickname)+'"><button class="primary-btn" data-action="saveNickname" type="button">변경</button></div><p class="helper-note">실명·전화번호·교회명 공개는 필수가 아닙니다.</p>';
 actions.innerHTML=(state.profile.moderator?'<a class="outline-btn" href="/manage/">운영 관리</a>':'')+'<button class="outline-btn" type="button" data-action="logout">로그아웃</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
 }
-function updateAuthState(){$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';$('#authAction').textContent=state.user&&state.profile?'내 정보':'로그인 · 가입';renderProfile();renderFeed();}
+function updateAuthState(){$('#manageLink').hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';$('#authAction').textContent=state.user&&state.profile?'내 정보':'로그인 · 가입';renderProfile();renderFeed();}
 function authDialog(mode='login'){
   const login=mode==='login';
   dialog('<h2>크리스천 커뮤니티</h2><p>어느 교회에 다니든 함께할 수 있어요. 교회 직분·전화번호는 필요하지 않습니다.</p>'+
@@ -46,10 +47,17 @@ function authDialog(mode='login'){
   (login?'':'<label class="checkbox-line"><input type="checkbox" name="agree" required><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>를 읽었고, 만 14세 이상이며, 회원가입과 활동 정보 저장에 동의합니다.</span></label>')+
   '<button class="primary-btn" type="submit">'+(login?'로그인':'가입하고 시작하기')+'</button></form>'+
   (login?'<button class="text-btn" data-action="resetPassword" type="button">비밀번호 찾기</button>':'')+
-  '<div class="divider-label">또는</div><label class="checkbox-line"><input type="checkbox" id="googleConsent"><span>만 14세 이상이며, 이용 안내 및 개인정보 처리 내용을 확인했습니다. <a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">자세히 보기</a></span></label><button class="google-btn" type="button" data-action="google">Google 계정으로 계속하기</button>');
+  '<div class="divider-label">또는</div>'+(login?'':'<label class="checkbox-line"><input type="checkbox" id="googleConsent"><span>만 14세 이상이며, 이용 안내 및 개인정보 처리 내용을 확인했습니다. <a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">자세히 보기</a></span></label>')+'<button class="google-btn" type="button" data-action="google">Google 계정으로 계속하기</button>');
 }
-async function signup(form){state.signingUp=true;try{await registerAccount(form);}finally{state.signingUp=false;}returnToGroup();}
-function returnToGroup(){if(groupLogin&&state.profile&&!state.signingUp){groupLogin=false;location.replace('/group/');}}
+async function signup(form){state.signingUp=true;try{await registerAccount(form);}finally{state.signingUp=false;}afterLogin();}
+// 방금 로그인한 경우에만 이동합니다. 이미 로그인한 운영자가 홈을 볼 때는 그대로 둡니다.
+const markLogin=on=>{if(on)sessionStorage.setItem('cc-just-login','1');else sessionStorage.removeItem('cc-just-login');};
+function afterLogin(){
+  if(!state.profile||state.signingUp)return;
+  const justLoggedIn=sessionStorage.getItem('cc-just-login')==='1';markLogin(false);
+  if(groupLogin){groupLogin=false;location.replace('/group/');}
+  else if(justLoggedIn&&state.profile.moderator)location.replace('/manage/');
+}
 async function registerAccount(form){
   const name=form.elements.name.value.trim(),nickname=form.elements.nickname.value.trim(),email=form.elements.email.value.trim(),password=form.elements.password.value;
   if(!form.elements.agree.checked)throw Error('이용 안내 및 개인정보 처리 안내에 동의해주세요.');
@@ -62,14 +70,17 @@ async function registerAccount(form){
   notice('가입을 환영합니다. 이제 나눔과 게임을 이용할 수 있습니다.');
   await initializeUser(credential.user,true);
 }
-async function login(form){await signInWithEmailAndPassword(auth,form.elements.email.value.trim(),form.elements.password.value);closeDialog();}
+async function login(form){markLogin(true);try{await signInWithEmailAndPassword(auth,form.elements.email.value.trim(),form.elements.password.value);}catch(e){markLogin(false);throw e;}closeDialog();}
 async function googleSignIn(){
-  const ok=$('#googleConsent')?.checked;
-  if(!ok){notice('이용 안내와 개인정보 처리 내용을 먼저 확인해주세요.');return;}
-  sessionStorage.setItem('cc-consented','1');
+  if(inAppBrowser()){notice(IN_APP_MESSAGE);return;}
+  // 로그인 탭에는 동의란이 없습니다. 처음 온 계정이면 로그인 뒤에 동의를 받습니다.
+  const consent=$('#googleConsent');
+  if(consent&&!consent.checked){notice('이용 안내와 개인정보 처리 내용을 먼저 확인해주세요.');return;}
+  if(consent)sessionStorage.setItem('cc-consented','1');
+  markLogin(true);
   const provider=new GoogleAuthProvider();
   try{await signInWithPopup(auth,provider);closeDialog();}
-  catch(e){if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code)){await signInWithRedirect(auth,provider);}else throw e;}
+  catch(e){if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code)){await signInWithRedirect(auth,provider);}else{markLogin(false);throw e;}}
 }
 async function initializeUser(user,skipRefresh=false){
   state.user=user;
@@ -78,7 +89,7 @@ async function initializeUser(user,skipRefresh=false){
     const profile=await api('profile',{agreed:sessionStorage.getItem('cc-consented')==='1'});
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=profile;
-    updateAuthState();returnToGroup();if(!skipRefresh)await refresh();
+    updateAuthState();afterLogin();if(!skipRefresh)await refresh();
   }catch(e){
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=null;updateAuthState();
@@ -197,7 +208,7 @@ $('#installAppBtn').addEventListener('click',async()=>{
   prompt.prompt();await prompt.userChoice.catch(()=>null);state.installEvent=null;$('#installAppBtn').hidden=true;
 });
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(e=>console.warn('Service worker',e)));
-getRedirectResult(auth).catch(e=>console.warn('Google login redirect',e.code));
+getRedirectResult(auth).catch(e=>{markLogin(false);notice(cleanError(e));});
 navigate(new URL(location.href).searchParams.get('tab')||'home');
 if(new URL(location.href).searchParams.has('login')){
   authDialog('register');
