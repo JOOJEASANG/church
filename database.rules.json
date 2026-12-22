@@ -530,6 +530,49 @@
     "communityModerationLog": {
       ".read": false,
       ".write": false
+    },
+    "youthGroups": {
+      ".read": false,
+      ".write": false
+    },
+    "youthGroupCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "youthUserGroups": {
+      ".read": false,
+      ".write": false
+    },
+    "youthMeetings": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "groupId"
+      ]
+    },
+    "youthMeetingCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "youthNotes": {
+      ".read": false,
+      ".write": false
+    },
+    "youthGuests": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "meetingId"
+      ]
+    },
+    "youthPrayers": {
+      ".read": false,
+      ".write": false,
+      "$groupId": {
+        ".indexOn": [
+          "createdAt"
+        ]
+      }
     }
   }
 }

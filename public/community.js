@@ -8,7 +8,9 @@ import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/
 
 const callHub=httpsCallable(getFunctions(app,'asia-northeast3'),'communityHub',{timeout:45000});
 const deleteMyAccount=httpsCallable(getFunctions(app,'asia-northeast3'),'deleteMyAccount',{timeout:120000});
-const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],loading:false,postId:null,comments:[],installEvent:null};
+const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],loading:false,postId:null,comments:[],installEvent:null,signingUp:false};
+// 부서 화면에서 로그인하러 온 경우 로그인 창을 열고, 끝나면 돌려보냅니다.
+let groupLogin=new URL(location.href).searchParams.get('login')==='1';
 const $=(s,p=document)=>p.querySelector(s),$$=(s,p=document)=>[...p.querySelectorAll(s)];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const cleanError=e=>String(e?.message||'요청을 처리하지 못했습니다.').replace(/^FirebaseError:\s*/i,'').replace(/^functions\/[\w-]+:\s*/i,'');
@@ -41,12 +43,14 @@ function authDialog(mode='login'){
   '<div class="auth-tabs"><button type="button" class="'+(login?'active':'')+'" data-auth-mode="login">로그인</button><button type="button" class="'+(!login?'active':'')+'" data-auth-mode="register">회원가입</button></div>'+
   '<form class="dialog-form" id="authForm"><input type="hidden" name="mode" value="'+mode+'">'+(!login?'<label class="field"><span>표시할 이름 (다른 회원에게 공개되지 않음)</span><input class="input" name="name" autocomplete="name" minlength="2" maxlength="40" required></label><label class="field"><span>공개 닉네임</span><input class="input" name="nickname" minlength="2" maxlength="20" placeholder="예: 말씀산책" required></label>':'')+
   '<label class="field"><span>이메일</span><input class="input" type="email" name="email" autocomplete="email" required></label><label class="field"><span>비밀번호</span><input class="input" type="password" name="password" minlength="6" autocomplete="'+(login?'current-password':'new-password')+'" required></label>'+
-  (login?'':'<label class="checkbox-line"><input type="checkbox" name="agree" required><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>를 읽고, 회원가입과 활동 정보 저장에 동의합니다.</span></label>')+
+  (login?'':'<label class="checkbox-line"><input type="checkbox" name="agree" required><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>를 읽었고, 만 14세 이상이며, 회원가입과 활동 정보 저장에 동의합니다.</span></label>')+
   '<button class="primary-btn" type="submit">'+(login?'로그인':'가입하고 시작하기')+'</button></form>'+
   (login?'<button class="text-btn" data-action="resetPassword" type="button">비밀번호 찾기</button>':'')+
-  '<div class="divider-label">또는</div><label class="checkbox-line"><input type="checkbox" id="googleConsent"><span>이용 안내 및 개인정보 처리 내용을 확인했습니다. <a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">자세히 보기</a></span></label><button class="google-btn" type="button" data-action="google">Google 계정으로 계속하기</button>');
+  '<div class="divider-label">또는</div><label class="checkbox-line"><input type="checkbox" id="googleConsent"><span>만 14세 이상이며, 이용 안내 및 개인정보 처리 내용을 확인했습니다. <a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">자세히 보기</a></span></label><button class="google-btn" type="button" data-action="google">Google 계정으로 계속하기</button>');
 }
-async function signup(form){
+async function signup(form){state.signingUp=true;try{await registerAccount(form);}finally{state.signingUp=false;}returnToGroup();}
+function returnToGroup(){if(groupLogin&&state.profile&&!state.signingUp){groupLogin=false;location.replace('/group/');}}
+async function registerAccount(form){
   const name=form.elements.name.value.trim(),nickname=form.elements.nickname.value.trim(),email=form.elements.email.value.trim(),password=form.elements.password.value;
   if(!form.elements.agree.checked)throw Error('이용 안내 및 개인정보 처리 안내에 동의해주세요.');
   sessionStorage.setItem('cc-consented','1');
@@ -74,7 +78,7 @@ async function initializeUser(user,skipRefresh=false){
     const profile=await api('profile',{agreed:sessionStorage.getItem('cc-consented')==='1'});
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=profile;
-    updateAuthState();if(!skipRefresh)await refresh();
+    updateAuthState();returnToGroup();if(!skipRefresh)await refresh();
   }catch(e){
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=null;updateAuthState();
@@ -82,7 +86,7 @@ async function initializeUser(user,skipRefresh=false){
     else notice(cleanError(e));
   }
 }
-function consentDialog(){dialog('<h2>계속 이용하기</h2><p>크리스천 커뮤니티는 교회 승인 없이 참여할 수 있습니다. 이용 안내와 개인정보 처리 내용을 확인해주세요.</p><label class="checkbox-line"><input type="checkbox" id="lateConsent"><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>에 동의합니다.</span></label><div class="inline" style="margin-top:17px"><button class="primary-btn" type="button" data-action="consentConfirm">동의하고 시작</button><button class="outline-btn" type="button" data-action="logout">취소하고 로그아웃</button></div>');}
+function consentDialog(){dialog('<h2>계속 이용하기</h2><p>크리스천 커뮤니티는 교회 승인 없이 참여할 수 있습니다. 이용 안내와 개인정보 처리 내용을 확인해주세요.</p><label class="checkbox-line"><input type="checkbox" id="lateConsent"><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>에 동의하며, 만 14세 이상입니다.</span></label><div class="inline" style="margin-top:17px"><button class="primary-btn" type="button" data-action="consentConfirm">동의하고 시작</button><button class="outline-btn" type="button" data-action="logout">취소하고 로그아웃</button></div>');}
 function compose(kind='기도'){
   if(!requireUser())return;
   dialog('<h2>나눔 작성하기</h2><p>이 글은 크리스천 커뮤니티의 로그인 회원에게 공개됩니다. 실제 연락처, 주소, 타인의 사진과 개인정보는 작성하지 마세요.</p>'+
@@ -199,4 +203,4 @@ if(new URL(location.href).searchParams.has('login')){
   authDialog('register');
   const next=new URL(location.href);next.searchParams.delete('login');history.replaceState(null,'',next);
 }
-onAuthStateChanged(auth,user=>{initializeUser(user).catch(e=>notice(cleanError(e)));});
+onAuthStateChanged(auth,user=>{initializeUser(user).catch(e=>notice(cleanError(e)));if(!user&&groupLogin)authDialog();});

@@ -29,6 +29,7 @@ isSupported()
 
 const isAdminPage = location.pathname === '/admin' || location.pathname.startsWith('/admin/');
 const isEscapePage = location.pathname === '/escape' || location.pathname.startsWith('/escape/');
+const isGroupPage = location.pathname === '/group' || location.pathname.startsWith('/group/');
 
 function loadModule(path, label) {
   import(path).catch((error) => console.warn(`[${label}] 로드 실패:`, error?.message || error));
@@ -39,7 +40,7 @@ if (isAdminPage) {
   loadModule('/admin/admin-claims.js','admin-claims');
   loadModule('/admin/member-approval.js','member-approval');
   loadModule('/admin/admin-event-range.js','admin-event-range');
-} else if (!isEscapePage) {
+} else if (!isEscapePage && !isGroupPage) {
   // 전국 공용 플랫폼은 기존 단일 교회의 공지·주보·봉사·승인 모듈을 로드하지 않습니다.
   loadModule('/bible-quiz-v2.js','bible-quiz-v2');
 }
