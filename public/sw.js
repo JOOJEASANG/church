@@ -1,5 +1,5 @@
-const CACHE_NAME = 'christian-community-v4-operations-20261221';
-const APP_ICON = '/icons/icon-192.png?v=20261221b';
+const CACHE_NAME = 'christian-community-v5-design-20261222';
+const APP_ICON = '/icons/icon-192.png?v=20261222';
 const PRECACHE_URLS = ['/offline.html', '/manifest.json', '/icons/icon.svg', '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', APP_ICON];
 
 self.addEventListener('install', (event) => {

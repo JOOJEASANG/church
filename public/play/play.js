@@ -22,14 +22,15 @@ function joinScreen(message = '') {
   clearTimeout(state.timer);
   Object.assign(state, { token: '', view: null, drawn: '', help: false });
   const code = (new URL(location.href).searchParams.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  app.innerHTML = `<form class="account-panel play-card" id="joinForm">
-    <span class="overline">함께 시작해요</span><h1>모임 참여하기</h1>
+  document.body.classList.add('play-page');
+  app.innerHTML = `<div><img class="play-logo" src="/icons/mark.svg" alt="크리스천 커뮤니티"><form class="account-panel play-card" id="joinForm">
+    <h1>모임 참여하기</h1>
     ${message ? `<p class="group-alert" role="alert">${esc(message)}</p>` : ''}
     <label class="field"><span>모임 코드</span><input class="input code-input" name="code" value="${esc(code)}" maxlength="6" autocomplete="off" autocapitalize="characters" required></label>
     <label class="field"><span>별명</span><input class="input" name="name" maxlength="12" autocomplete="off" placeholder="예: 별이" required></label>
     <p class="helper-note">가입하지 않아도 됩니다. 실명이나 연락처 대신 별명을 적어주세요.</p>
     <button class="primary-btn" type="submit">참여하기</button>
-    <a class="text-btn" href="/community-policy.html">개인정보 안내</a></form>`;
+    <a class="text-btn" href="/community-policy.html">개인정보 안내</a></form></div>`;
   app.querySelector(code ? '[name=name]' : '[name=code]').focus();
 }
 
@@ -54,6 +55,7 @@ function shareScreen(v) {
     <section><h2 class="group-heading">친구들의 나눔</h2><div id="noteList">${noteCards(v.notes)}</div></section>`;
 }
 function draw(v) {
+  document.body.classList.remove('play-page');
   state.view = v;
   const head = `<header class="play-head"><span>${esc(v.groupName || '')}</span><strong>${esc(v.title)}</strong></header>`;
   // 나눔을 쓰는 동안에는 폼을 다시 그리지 않고 목록만 바꿉니다.
