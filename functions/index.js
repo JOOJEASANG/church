@@ -524,6 +524,7 @@ async function collectCommunityDeletes(updates, uid) {
   }));
   updates['communityProfiles/' + uid] = null;
   updates['communityQuota/' + uid] = null;
+  updates['communityNotices/' + uid] = null;
 }
 
 async function collectQuizDeletes(updates, uid) {

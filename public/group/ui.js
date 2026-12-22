@@ -1,6 +1,6 @@
 // 학생 화면과 부서 화면이 함께 쓰는 표시 도구
 export const esc = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-export const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=3#${name}"/></svg>`;
+export const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=4#${name}"/></svg>`;
 export const iconLabel = (name, label) => `${icon(name)}<span class="ib-label">${label}</span>`;
 export const optionLetter = (i) => 'ABCD'[i] || '';
 export const day = (t) => new Date(Number(t)).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });

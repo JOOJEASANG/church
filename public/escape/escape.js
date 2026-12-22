@@ -5,7 +5,7 @@ import { ref as storageRef, uploadBytes, getDownloadURL } from 'https://www.gsta
 
 const cloud = httpsCallable(getFunctions(app,'asia-northeast3'),'escapeRoom',{timeout:65000});
 const root=document.getElementById('main'), modal=document.getElementById('modalRoot');
-const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=3#'+n+'"/></svg>';
+const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=4#'+n+'"/></svg>';
 const ib=(n,label)=>uiIcon(n)+'<span class="ib-label">'+label+'</span>';
 const state={user:null,page:'',room:null,run:null,edit:null,activeStep:'',poll:null,scanStep:new URL(location.href).searchParams.get('step')||''};
 const el=(s,p=document)=>p.querySelector(s), all=(s,p=document)=>[...p.querySelectorAll(s)];
