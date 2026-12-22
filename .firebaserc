@@ -7,6 +7,9 @@
       "hosting": {
         "community": [
           "church-korea"
+        ],
+        "legacy": [
+          "church-399cb"
         ]
       }
     }

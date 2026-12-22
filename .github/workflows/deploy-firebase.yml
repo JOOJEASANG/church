@@ -112,3 +112,12 @@ jobs:
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
           npx --yes firebase-tools deploy --project church-399cb --only hosting:community --non-interactive "${AUTH_ARGS[@]}"
+
+      - name: Deploy redirect from church-399cb to church-korea
+        shell: bash
+        run: |
+          AUTH_ARGS=()
+          if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
+            AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
+          fi
+          npx --yes firebase-tools deploy --project church-399cb --only hosting:legacy --non-interactive "${AUTH_ARGS[@]}"

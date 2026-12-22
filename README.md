@@ -122,7 +122,7 @@ firebase deploy
 
 Functions, Realtime Database Rules, Storage Rules, Hosting을 함께 배포해야 회원 승인과 Storage 권한이 일치합니다.
 
-배포 URL: `https://church-399cb.web.app`
+배포 URL: `https://church-korea.web.app` (옛 주소 `https://church-399cb.web.app`은 새 주소로 자동 이동)
 
 ## FCM 설정
 
@@ -165,6 +165,7 @@ Functions, Realtime Database Rules, Storage Rules, Hosting을 함께 배포해�
 - Firebase 프로젝트는 기존 `church-399cb`를 유지합니다.
 - 설치 아이콘 소스: `public/icons/icon.svg`. 배포 Workflow가 Sharp로 180/192/512px PNG 및 마스커블 아이콘을 생성합니다.
 - `.firebaserc`의 `hosting.community` 타깃은 `church-korea` 사이트를 가리킵니다.
-- `main` 브랜치에 push하면 새 Hosting 사이트만 배포합니다. 기존 `church-399cb.web.app`, 데이터베이스, Storage 규칙, Functions는 이 배포에서 변경하지 않습니다.
+- `main` 브랜치에 push하면 새 Hosting 사이트와 옛 주소의 이동 페이지를 배포합니다. DB·Storage 규칙과 Functions는 해당 파일이 바뀐 경우에만 배포합니다.
+- 옛 주소는 `hosting.legacy` 타깃(`public-legacy/`)이며, 경로·쿼리·해시를 유지한 채 새 주소로 보냅니다. `/__/auth/*`는 Firebase 예약 경로라 그대로 동작합니다.
 - 해당 사이트를 처음 사용하는 경우 Firebase Authentication의 승인된 도메인에 `church-korea.web.app`을 추가해야 Google/외부 공급자 로그인 등이 정상적으로 작동합니다.
 - 로컬 아이콘 생성: `npm install --no-save --no-package-lock sharp@0.34.5 && node scripts/build-pwa-icons.mjs`.
