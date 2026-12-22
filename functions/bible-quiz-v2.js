@@ -23,6 +23,11 @@ function shuffle(items) {
   }
   return arr;
 }
+// 원본 문제은행은 정답이 앞 보기에 몰려 있어 출제할 때마다 보기 순서를 섞습니다.
+function shuffleOptions(q) {
+  const order = shuffle(q.options.map((_, i) => i));
+  return { ...q, options: order.map((i) => q.options[i]), answer: order.indexOf(Number(q.answer)) };
+}
 function requireUid(request) {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
   return request.auth.uid;
@@ -102,7 +107,7 @@ async function selectQuestions(uid, data) {
     pool.push(...customs.filter((q) => matches(q, data)));
   }
   if (!pool.length) throw new HttpsError('failed-precondition', '선택한 조건에 맞는 문제가 없습니다. 범위를 조금 넓혀주세요.');
-  return shuffle(pool).slice(0, Math.min(clampCount(data.count), pool.length));
+  return shuffle(pool).slice(0, Math.min(clampCount(data.count), pool.length)).map(shuffleOptions);
 }
 
 function validateCustom(data) {
@@ -223,11 +228,17 @@ async function roomAnswer(member, data) {
   const room = await roomById(roomId); const index = Number(room.currentIndex); const q = Array.isArray(room.questions) ? room.questions[index] : null;
   if (room.status !== 'playing' || !q || !room.participants?.[member.uid]) throw new HttpsError('failed-precondition', '현재 답을 제출할 수 없습니다.');
   const correct = Number(q.answer) === selected; const elapsed = Math.max(0, Date.now() - (Number(room.currentStartedAt) || Date.now())); const points = correct ? 100 + Math.max(0, 50 - Math.floor(elapsed / 400)) : 0; let accepted = false;
-  await getDatabase().ref(`quizV2CompetitionRooms/${roomId}/participants/${member.uid}`).transaction((p) => { if (!p || Number(p.lastAnsweredIndex) === index) return; accepted = true; p.score = (Number(p.score) || 0) + points; p.correctCount = (Number(p.correctCount) || 0) + (correct ? 1 : 0); p.answerCount = (Number(p.answerCount) || 0) + 1; p.lastAnsweredIndex = index; return p; });
+  await getDatabase().ref(`quizV2CompetitionRooms/${roomId}/participants/${member.uid}`).transaction((p) => {
+    accepted = false;
+    // 첫 호출은 로컬 캐시가 비어 null일 수 있습니다. 중단하지 않고 돌려줘야 서버 값으로 다시 호출됩니다.
+    if (!p) return p;
+    if (Number(p.lastAnsweredIndex) === index) return;
+    accepted = true; p.score = (Number(p.score) || 0) + points; p.correctCount = (Number(p.correctCount) || 0) + (correct ? 1 : 0); p.answerCount = (Number(p.answerCount) || 0) + 1; p.lastAnsweredIndex = index; return p; });
   if (!accepted) throw new HttpsError('already-exists', '이미 답한 문제입니다.'); return { correct, points };
 }
 async function roomNext(member, data) {
   const roomId = await resolveRoomId(data); const room = await roomById(roomId); if (room.hostUid !== member.uid) throw new HttpsError('permission-denied', '방장만 진행할 수 있습니다.');
+  if (room.status !== 'playing') throw new HttpsError('failed-precondition', '대회가 진행 중이 아닙니다.');
   const next = Number(room.currentIndex) + 1; const total = Array.isArray(room.questions) ? room.questions.length : 0; const update = next >= total ? { status: 'finished', finishedAt: Date.now() } : { currentIndex: next, currentStartedAt: Date.now() };
   await getDatabase().ref(`quizV2CompetitionRooms/${roomId}`).update(update); return roomView(roomId, await roomById(roomId), member.uid);
 }
@@ -256,3 +267,4 @@ exports.bibleQuizV2 = onCall({ cors: true }, async (request) => {
     default: bad('지원하지 않는 성경퀴즈 요청입니다.');
   }
 });
+exports._testing = { shuffleOptions };

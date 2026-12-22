@@ -6,11 +6,12 @@ import {
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-functions.js';
 
 const hub = httpsCallable(getFunctions(app, 'asia-northeast3'), 'communityHub', { timeout: 45000 });
+const escapeRoom = httpsCallable(getFunctions(app, 'asia-northeast3'), 'escapeRoom', { timeout: 65000 });
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value ?? '')
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-const state = { queue: [], recent: [], filter: 'pending', search: '', busy: false, authorized: false };
+const state = { queue: [], recent: [], games: [], filter: 'pending', search: '', busy: false, authorized: false };
 let loadSequence = 0;
 
 function announce(message) { $('#status').textContent = message; }
@@ -37,6 +38,16 @@ function recordCard(item, inQueue) {
     '<button class="button danger" type="button" data-action="delete" data-id="' + id +
     '">영구 삭제</button></div></article>';
 }
+function gameCard(game) {
+  const id = escapeHtml(game.id);
+  return '<article class="item"><div class="item-title"><div><h3>' + escapeHtml(game.title || '제목 없음') +
+    '</h3><p class="item-meta">' + escapeHtml(game.author) + ' · ' + Number(game.stepCount || 0) + '문제 · ' +
+    escapeHtml(formatDate(game.updatedAt)) + '</p></div><span class="pill' + (game.hidden ? ' hidden-pill">숨김' : '">표시 중') + '</span></div>' +
+    '<p class="item-excerpt">' + escapeHtml([game.description, game.excerpt].filter(Boolean).join(' — ')) + '</p>' +
+    '<div class="item-actions"><button class="button secondary" type="button" data-kind="game" data-action="' + (game.hidden ? 'restore' : 'hide') +
+    '" data-id="' + id + '">' + (game.hidden ? '작품 복구' : '작품 숨김') + '</button>' +
+    '<button class="button danger" type="button" data-kind="game" data-action="delete" data-id="' + id + '">영구 삭제</button></div></article>';
+}
 function render() {
   const queue = state.queue, recent = state.recent;
   $('#pendingCount').textContent = queue.filter(i => i.status !== 'resolved').length;
@@ -54,6 +65,11 @@ function render() {
   $('#recentList').innerHTML = filteredRecent.length
     ? filteredRecent.map(x => recordCard(x, false)).join('')
     : '<div class="empty">표시할 최근 게시물이 없습니다.</div>';
+  const games = state.games.filter(game => !keyword || [game.title, game.author]
+    .some(value => String(value || '').toLocaleLowerCase('ko-KR').includes(keyword)));
+  $('#gameList').innerHTML = games.length
+    ? games.map(gameCard).join('')
+    : '<div class="empty">표시할 방탈출이 없습니다.</div>';
   document.querySelectorAll('[data-filter]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
   });
@@ -65,11 +81,12 @@ async function loadOverview() {
   announce('커뮤니티 운영 정보를 불러오는 중입니다.');
   $('#refreshBtn').disabled = true;
   try {
-    const response = await hub({ action: 'adminOverview' });
+    const [response, games] = await Promise.all([hub({ action: 'adminOverview' }), escapeRoom({ action: 'adminList' })]);
     if (callId !== loadSequence || auth.currentUser?.uid !== userId) return;
     const result = response.data || {};
     state.queue = Array.isArray(result.queue) ? result.queue : [];
     state.recent = Array.isArray(result.recent) ? result.recent : [];
+    state.games = Array.isArray(games.data?.rooms) ? games.data.rooms : [];
     state.authorized = true;
     $('#loginPanel').hidden = true;
     $('#dashboard').hidden = false;
@@ -91,16 +108,23 @@ async function loadOverview() {
 async function moderate(action, id, button) {
   if (state.busy || !state.authorized) return;
   const hidden = action === 'hide';
-  const confirmMessage = action === 'delete'
+  const isGame = button.dataset.kind === 'game';
+  const noun = isGame ? '작품' : '게시물';
+  const confirmMessage = isGame
+    ? (action === 'delete' ? '이 방탈출과 업로드한 그림이 영구적으로 삭제됩니다. 진행하시겠습니까?'
+      : hidden ? '이 방탈출을 숨기시겠습니까?' : '이 방탈출을 다시 공개하시겠습니까?')
+    : action === 'delete'
     ? '이 게시물과 모든 댓글·신고 기록이 영구적으로 삭제됩니다. 진행하시겠습니까?'
     : hidden ? '이 게시물을 일반 회원에게 숨기시겠습니까?' : '검토를 마치고 이 게시물을 다시 공개하시겠습니까?';
   if (!window.confirm(confirmMessage)) return;
   state.busy = true; button.disabled = true;
   announce('운영 작업을 처리 중입니다.');
   try {
-    await hub(action === 'delete' ? { action: 'delete', id } : { action: 'moderate', id, hidden });
+    const call = isGame ? escapeRoom : hub;
+    const target = isGame ? { roomId: id } : { id };
+    await call(action === 'delete' ? { action: 'delete', ...target } : { action: 'moderate', ...target, hidden });
     await loadOverview();
-    announce(action === 'delete' ? '게시물이 삭제되었습니다.' : hidden ? '게시물을 숨겼습니다.' : '게시물을 복구했습니다.');
+    announce(action === 'delete' ? noun + '이 삭제되었습니다.' : hidden ? noun + '을 숨겼습니다.' : noun + '을 복구했습니다.');
   } catch (error) {
     announce('작업 실패: ' + String(error?.message || '다시 시도해주세요.'));
   } finally { state.busy = false; button.disabled = false; }
@@ -138,7 +162,7 @@ document.addEventListener('click', event => {
 getRedirectResult(auth).catch(error => announce('Google 로그인 결과를 확인하지 못했습니다: ' + String(error?.message || '오류')));
 onAuthStateChanged(auth, user => {
   ++loadSequence;
-  state.authorized = false; state.queue = []; state.recent = [];
+  state.authorized = false; state.queue = []; state.recent = []; state.games = [];
   $('#logoutBtn').hidden = !user;
   if (!user) {
     $('#loginPanel').hidden = false;
