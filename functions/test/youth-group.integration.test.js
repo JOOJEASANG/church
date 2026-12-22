@@ -105,6 +105,57 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     assert.equal((await as(owner, 'meeting', { meetingId })).notes.length, 3);
   });
 
+  test('미션 빙고: 조 나누기 → 확인 요청 → 확인 → 빙고 → 나눔 → 정리', async () => {
+    const missions = Array.from({ length: 9 }, (_, i) => `미션 ${i + 1}`);
+    const input = { groupId: gid, title: '성탄 빙고', passage: '누가복음 2:10-11', question: '누구에게 전하고 싶나요?', type: 'bingo', teams: 2, missions };
+    await fails('permission-denied', () => as(student, 'createMeeting', input));
+    for (const change of [{ missions: missions.slice(1) }, { missions: [...missions.slice(1), '미션 2'] }, { missions: [...missions.slice(1), '010-1234-5678'] }, { teams: 1 }, { teams: 11 }])
+      await fails('invalid-argument', () => as(owner, 'createMeeting', { ...input, ...change }));
+    let host = await as(owner, 'createMeeting', input);
+    const meetingId = host.id, go = (step) => as(owner, 'advance', { meetingId, step });
+    const mark = (uid, team, cell, done = true) => as(uid, 'bingoMark', { meetingId, team, cell, done });
+    assert.equal(host.quiz, null);
+    await fails('failed-precondition', () => go('start'));
+    const joined = await Promise.all(['가', '나', '다', '라'].map((name) => guest('playJoin', { code: host.code, name })));
+    host = await as(owner, 'meeting', { meetingId });
+    assert.deepEqual(host.bingo.teams.map((t) => t.names.length), [2, 2], '동시에 들어와도 고르게 나뉩니다');
+    assert.deepEqual(joined[0].view.bingo.missions, []);
+    const a = joined.find((j) => j.view.bingo.team === 1).token, b = joined.find((j) => j.view.bingo.team === 2).token;
+    await fails('failed-precondition', () => guest('playMission', { token: a, cell: 0 }));
+    await fails('failed-precondition', () => mark(owner, 1, 0));
+    await fails('invalid-argument', () => guest('playTeam', { token: a, team: 3 }));
+    assert.equal((await go('start')).status, 'bingo');
+    await fails('failed-precondition', () => guest('playAnswer', { token: a, index: 0, selected: 0 }));
+
+    for (const cell of [undefined, null, '', -1, 9, 1.5]) await fails('invalid-argument', () => guest('playMission', { token: a, cell }));
+    let view = (await guest('playMission', { token: a, cell: 0 })).view;
+    assert.equal(view.bingo.teams[0].cells[0], 'pending');
+    assert.equal(view.bingo.teams[1].names, undefined, '다른 조의 별명은 보이지 않습니다');
+    await fails('permission-denied', () => mark(student, 1, 0));
+    assert.deepEqual((await as(second, 'meeting', { meetingId })).bingo.requests.map((r) => [r.team, r.cell]), [[1, 0]]);
+    await mark(second, 1, 0, false);
+    assert.equal((await as(owner, 'meeting', { meetingId })).bingo.teams[0].cells[0], '');
+    await guest('playMission', { token: a, cell: 0 });
+    for (const cell of [0, 1, 2]) await mark(owner, 1, cell);
+    host = await mark(owner, 2, 4);
+    assert.deepEqual(host.bingo.teams.map((t) => [t.lines, t.done, t.rank]), [[1, 3, 1], [0, 1, 2]]);
+    assert.equal(host.bingo.requests.length, 0);
+    // 확인된 칸에 다시 요청해도 되돌아가지 않습니다.
+    view = (await guest('playMission', { token: a, cell: 0 })).view;
+    assert.equal(view.bingo.teams[0].cells[0], 'done');
+    assert.equal((await guest('playTeam', { token: b, team: 1 })).view.bingo.team, 1);
+
+    await go('share');
+    await fails('failed-precondition', () => guest('playMission', { token: a, cell: 5 }));
+    assert.equal((await guest('playNote', { token: a, body: '가족에게 전할래요' })).view.notes.length, 1);
+    host = await go('close');
+    assert.equal(host.bingo, null);
+    assert.equal(host.notes.length, 1);
+    const left = (await db.ref('youthMeetings/' + meetingId).get()).val();
+    assert.ok(!left.bingo && !left.code);
+    assert.equal((await db.ref('youthGuests').orderByChild('meetingId').equalTo(meetingId).get()).exists(), false);
+  });
+
   test('기도: 공개 범위, 함께 기도, 응답 기록', async () => {
     await as(student, 'addPrayer', { groupId: gid, body: '친구와 화해하고 싶어요', visibility: 'group' });
     await as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드리는 기도', visibility: 'teachers' });

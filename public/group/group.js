@@ -2,6 +2,7 @@ import { app as firebaseApp, auth } from '/firebase-init.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-functions.js';
 import { esc, iconLabel, toast, day, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
+import { PACKS, bingoForm, fillPack, teamNames, hostBingo, teamBoard } from '/group/bingo.js';
 
 const call = httpsCallable(getFunctions(firebaseApp, 'asia-northeast3'), 'youthGroup', { timeout: 45000 });
 const app = document.getElementById('app');
@@ -69,7 +70,7 @@ function drawGroup(g, help = false) {
   show('group', `<div class="page-intro"><span class="overline">${esc(g.dept)}</span><h1>${esc(g.name)}</h1><p>우리가 함께 기도한 횟수 <strong>${g.prayedTotal}번</strong></p></div>
     ${help ? helpBox() : ''}
     ${live ? `<section class="account-panel live-card"><div><span class="overline">지금 열린 모임</span><h2>${esc(live.title)}</h2><p>참여 코드 <strong>${esc(live.code)}</strong></p></div><div class="group-actions">${teacher ? button('진행 화면 열기', 'openMeeting', { id: live.id }, 'primary-btn') : ''}<a class="outline-btn" href="/play/?code=${esc(live.code)}">참여하기</a></div></section>` : ''}
-    ${teacher ? `<section class="account-panel"><div class="section-head"><div><h2>모임 열기</h2><p>말씀과 나눔 질문을 고르면 퀴즈까지 준비됩니다.</p></div>${button('모임 준비하기', 'newMeeting', {}, 'primary-btn')}</div>
+    ${teacher ? `<section class="account-panel"><div class="section-head"><div><h2>모임 열기</h2><p>성경퀴즈나 미션 빙고로 함께 놀고, 말씀을 나눕니다.</p></div>${button('모임 준비하기', 'newMeeting', {}, 'primary-btn')}</div>
       <p>학생 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${iconButton('copy', '초대 코드 복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
       ${g.teacherNotes ? '' : '<p class="group-alert">선생님이 두 명 이상이면 학생이 "선생님들께만" 글을 보낼 수 있습니다. 함께 섬기는 선생님을 초대해주세요.</p>'}</section>` : ''}
     <div class="group-columns wide"><section><h2 class="group-heading">기도</h2>
@@ -80,9 +81,15 @@ function drawGroup(g, help = false) {
       <h2 class="group-heading">함께하는 사람 ${g.members.filter((m) => m.status === 'active').length}명</h2><ul class="account-panel member-list">${members.map((m) => memberRow(m, g)).join('')}</ul>
       ${g.owner ? button('부서 삭제', 'deleteGroup', {}, 'danger-btn') : button('부서 나가기', 'leaveGroup', {}, 'danger-btn')}</section></div>`);
 }
+const kindTabs = (now) => `<div class="kind-tabs" role="group" aria-label="놀이 선택">${[['quiz', '성경퀴즈', '문제를 풀며 겨뤄요'], ['bingo', '미션 빙고', '조별로 움직이며 채워요']].map(([kind, name, note]) => `<button type="button" data-do="newMeeting" data-kind="${kind}" aria-pressed="${kind === now}"><b>${name}</b><small>${note}</small></button>`).join('')}</div>`;
+function newBingo() {
+  show('new', `<form class="account-panel" data-form="createBingo"><h1>모임 준비하기</h1>${kindTabs('bingo')}${bingoForm()}
+    <div class="group-actions"><button class="primary-btn" type="submit">모임 열기</button>${button('취소', 'backToGroup')}</div>
+    <p class="helper-note">학생은 코드로 들어와 조를 고릅니다. 미션을 하면 선생님이 직접 보고 확인해주세요. 이미 열린 모임이 있으면 마치고 새로 엽니다.</p></form>`);
+}
 function newMeeting() {
   const p = PRESETS[0];
-  show('new', `<form class="account-panel" data-form="createMeeting"><h1>모임 준비하기</h1>
+  show('new', `<form class="account-panel" data-form="createMeeting"><h1>모임 준비하기</h1>${kindTabs('quiz')}
     <div class="choice-row" role="group" aria-label="추천 주제">${PRESETS.map((x, i) => button(esc(x.title), 'preset', { index: i })).join('')}</div>
     ${field('모임 제목', 'title', 'minlength="2" maxlength="40"', p.title)}${field('말씀', 'passage', 'minlength="2" maxlength="60"', p.passage)}
     <label class="field"><span>나눔 질문</span><textarea class="input" name="question" rows="3" minlength="5" maxlength="200" required>${esc(p.question)}</textarea></label>
@@ -92,10 +99,11 @@ function newMeeting() {
     <p class="helper-note">이미 열린 모임이 있으면 마치고 새로 엽니다. 모임은 하루 동안 열어둘 수 있습니다.</p></form>`);
 }
 function meetingHtml(m) {
-  const q = m.quiz, step = (label, name, kind = 'primary-btn') => button(label, 'advance', { step: name }, kind);
+  const q = m.quiz, b = m.bingo, step = (label, name, kind = 'primary-btn') => button(label, 'advance', { step: name }, kind);
   const close = step('모임 마치기', 'close', 'outline-btn');
   if (m.status === 'lobby') return `<div class="host-grid"><section class="account-panel center"><h2>휴대폰 카메라로 찍어주세요</h2>${state.qr ? `<img class="host-qr" src="${esc(state.qr.image)}" alt="모임 참여 QR코드">` : '<p class="host-qr"></p>'}<p>church-korea.web.app/play</p><strong class="host-code">${esc(m.code)}</strong></section>
-    <section class="account-panel"><h2>${q.board.length}명이 들어왔어요</h2><div class="name-cloud">${q.board.map((p) => `<span>${esc(p.name)}</span>`).join('')}</div><div class="group-actions">${step('퀴즈 시작', 'start')}${close}</div></section></div>`;
+    <section class="account-panel"><h2>${b ? b.teams.reduce((n, t) => n + t.names.length, 0) : q.board.length}명이 들어왔어요</h2>${b ? teamNames(b.teams) : `<div class="name-cloud">${q.board.map((p) => `<span>${esc(p.name)}</span>`).join('')}</div>`}<div class="group-actions">${step(b ? '빙고 시작' : '퀴즈 시작', 'start')}${close}</div></section></div>`;
+  if (m.status === 'bingo') return hostBingo(b, step('결과와 말씀 나눔으로', 'share') + close);
   if (m.status === 'quiz') return `<div class="host-grid quiz"><section><div class="play-top"><span>${q.index + 1} / ${q.total}</span><strong>${q.answered} / ${q.board.length}명 답변</strong></div><h1 class="play-question">${esc(q.question.question)}</h1>
     <div class="quiz-options">${q.question.options.map((o, i) => `<div class="quiz-option${q.solution?.answer === i ? ' correct' : ''}"><b>${optionLetter(i)}</b><span>${esc(o)}</span></div>`).join('')}</div>
     ${q.solution ? `<div class="account-panel solution"><p>${esc(q.solution.explanation)}</p><small>${esc(q.solution.reference)}</small></div>` : ''}
@@ -104,7 +112,7 @@ function meetingHtml(m) {
   const shared = m.notes.filter((n) => n.visibility === 'group'), hidden = m.notes.length - shared.length;
   return `<section class="account-panel word-card center"><span class="overline">오늘의 말씀</span><h1>${esc(m.passage)}</h1><p>${esc(m.question)}</p></section>
     <div class="host-grid"><section><h2 class="group-heading">우리의 나눔</h2>${noteCards(shared, m.id)}${hidden ? `<p class="group-alert">선생님께만 보낸 글이 ${hidden}개 있습니다. 화면을 함께 보는 중일 수 있어 여기에는 표시하지 않습니다. 모임을 마친 뒤 부서 화면의 지난 모임에서 확인해주세요.</p>` : ''}</section>
-    ${q ? `<section class="account-panel"><h2>퀴즈 결과</h2><div class="board">${boardRows(q.board.slice(0, 8))}</div></section>` : ''}</div>
+    ${q ? `<section class="account-panel"><h2>퀴즈 결과</h2><div class="board">${boardRows(q.board.slice(0, 8))}</div></section>` : b ? `<section class="account-panel"><h2>미션 빙고 결과</h2><div class="board">${teamBoard(b.teams)}</div></section>` : ''}</div>
     <div class="group-actions">${m.status === 'closed' ? button('부서로 돌아가기', 'backToGroup', {}, 'primary-btn') : close}</div>`;
 }
 function drawMeeting(m) {
@@ -146,12 +154,18 @@ async function run(control, work) {
 const actions = {
   open: (d) => openGroup(d.id),
   backToGroup: () => openGroup(state.group?.id || state.meeting?.groupId),
-  newMeeting: () => newMeeting(),
+  newMeeting: (d) => (d.kind === 'bingo' ? newBingo() : newMeeting()),
+  pack: (d) => fillPack(app.querySelector('form'), Number(d.index)),
+  bingoMark: async (d) => {
+    const team = Number(d.team), cell = Number(d.cell), done = d.done === '1';
+    if (d.ask && !confirm(`${team}조 "${state.meeting.bingo.missions[cell]}" 칸을 ${done ? '채울까요?' : '비울까요?'}`)) return;
+    drawMeeting(await api('bingoMark', { meetingId: state.meeting.id, team, cell, done }));
+  },
   preset: (d) => { const form = app.querySelector('form'), p = PRESETS[Number(d.index)]; for (const key of ['title', 'passage', 'question']) form.elements[key].value = p[key]; },
   openMeeting: async (d) => openMeeting(await api('meeting', { meetingId: d.id })),
   advance: async (d) => {
-    if (d.step === 'close' && !confirm('모임을 마칠까요? 참가자의 별명과 퀴즈 답은 지워지고 나눔만 남습니다.')) return;
-    if (d.step === 'share' && !confirm('남은 퀴즈를 건너뛰고 말씀 나눔으로 갈까요?')) return;
+    if (d.step === 'close' && !confirm('모임을 마칠까요? 참가자의 별명과 놀이 기록은 지워지고 나눔만 남습니다.')) return;
+    if (d.step === 'share' && !confirm(state.meeting.type === 'bingo' ? '빙고를 끝내고 말씀 나눔으로 갈까요? 확인을 기다리는 미션은 더 채울 수 없습니다.' : '남은 퀴즈를 건너뛰고 말씀 나눔으로 갈까요?')) return;
     drawMeeting(await api('advance', { meetingId: state.meeting.id, step: d.step, index: state.meeting.quiz?.index }));
   },
   deleteNote: async (d) => {
@@ -174,6 +188,8 @@ const actions = {
   copy: async (d) => { await navigator.clipboard.writeText(d.text); toast('복사했습니다.'); }
 };
 const forms = {
+  createBingo: async ({ title, passage, question, teams, ...v }) => openMeeting(await api('createMeeting', { groupId: state.group.id, type: 'bingo', title, passage, question,
+    teams: Number(teams), missions: PACKS[0].missions.map((_, i) => v['mission' + i]) })),
   joinGroup: async (v) => { await api('joinGroup', v); await home(); toast('가입을 요청했습니다. 선생님이 승인하면 들어갈 수 있어요.'); },
   createGroup: async (v) => openGroup((await api('createGroup', v)).id),
   addPrayer: async (v) => { const r = await api('addPrayer', { groupId: state.group.id, ...v }); drawGroup(r.group, r.help); },
