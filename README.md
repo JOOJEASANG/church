@@ -95,7 +95,12 @@ firebase deploy
 
 Functions, Realtime Database Rules, Storage Rules, Hosting을 함께 배포해야 회원 승인과 Storage 권한이 일치합니다.
 
-배포 URL: `https://church-399cb.web.app`
+배포 URL (같은 화면·같은 데이터):
+
+- `https://church-korea.web.app`
+- `https://church-399cb.web.app` (기존 주소)
+
+`church-korea` 사이트는 배포 워크플로가 없으면 만들고, 있으면 그대로 배포합니다. 새 주소에서 Google 로그인을 쓰려면 Firebase Console → Authentication → 설정 → 승인된 도메인에 `church-korea.web.app`을 추가해야 합니다.
 
 ## FCM 설정
 

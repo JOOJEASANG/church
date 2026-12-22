@@ -114,3 +114,33 @@ jobs:
             --non-interactive \
             --force \
             "${AUTH_ARGS[@]}"
+
+      # 같은 public/ 화면을 추가 주소(https://church-korea.web.app)에도 배포합니다.
+      # firebase.json의 hosting 설정을 그대로 재사용하고 site 값만 바꿉니다.
+      # 마지막 단계라서 실패해도 기존 주소와 Functions 배포에는 영향이 없습니다.
+      - name: Deploy Hosting to church-korea.web.app
+        shell: bash
+        env:
+          EXTRA_SITE: church-korea
+        run: |
+          AUTH_ARGS=()
+          if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
+            AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
+          fi
+          if ! npx --yes firebase-tools hosting:sites:get "$EXTRA_SITE" \
+            --project church-399cb --non-interactive "${AUTH_ARGS[@]}"; then
+            npx --yes firebase-tools hosting:sites:create "$EXTRA_SITE" \
+              --project church-399cb --non-interactive "${AUTH_ARGS[@]}"
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const { hosting } = JSON.parse(fs.readFileSync("firebase.json", "utf8"));
+            const config = { hosting: { ...hosting, site: process.env.EXTRA_SITE } };
+            fs.writeFileSync("firebase.extra-site.json", JSON.stringify(config, null, 2));
+          '
+          npx --yes firebase-tools deploy \
+            --config firebase.extra-site.json \
+            --project church-399cb \
+            --only hosting \
+            --non-interactive \
+            "${AUTH_ARGS[@]}"
