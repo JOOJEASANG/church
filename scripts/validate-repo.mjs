@@ -44,7 +44,12 @@ function walk(directory) {
 }
 
 for (const file of walk(root).filter((file) => file.endsWith('.js') || file.endsWith('.mjs'))) {
-  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+  // node --check는 import가 있는 .js의 문법 오류를 통과시키므로 모듈임을 명시해 검사합니다.
+  const source = fs.readFileSync(file, 'utf8');
+  const isModule = file.endsWith('.mjs') || /^\s*(import|export)\b/m.test(source);
+  const result = isModule
+    ? spawnSync(process.execPath, ['--input-type=module', '--check', '-'], { encoding: 'utf8', input: source })
+    : spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
   if (result.status !== 0) {
     fail(`${path.relative(root, file)} 문법 오류:\n${result.stderr.trim()}`);
   }
