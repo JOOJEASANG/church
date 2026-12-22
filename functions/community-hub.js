@@ -7,7 +7,7 @@ const { getAuth } = require('firebase-admin/auth');
 const OPEN_KINDS = new Set(['자유', '찬양', '자료']);
 const KINDS = new Set([...OPEN_KINDS, '기도', '감사', '도움', '질문']);
 const REASONS = new Set(['스팸·광고', '부적절한 표현', '개인정보 노출', '기타']);
-const MAX_RESULTS = 40;
+const LISTS = new Set(['list', 'search', 'popular']);
 const MODERATION_QUEUE_LIMIT = 80;
 const MODERATION_RECENT_LIMIT = 60;
 const PER_DAY = { create: 5, comment: 25, report: 15 };
@@ -61,12 +61,71 @@ function postView(id, p, uid, moderator = false) {
     mine:p.authorUid === uid, reactions:Number(p.reactions)||0, comments:Number(p.comments)||0,
     reported:Boolean(p.hidden) && (p.authorUid===uid || moderator) };
 }
-// 공개 글에만 openAt이 있어, 회원 글이 많아도 공개 글 목록이 밀려나지 않습니다.
-async function openRows() {
-  const snap = await getDatabase().ref('communityPosts').orderByChild('openAt').startAt(1).limitToLast(MAX_RESULTS).get();
+const PAGE = 20, SCAN = 80, SEARCH_SCAN = 500, POPULAR_DAYS = 14, POPULAR_LIMIT = 5;
+function cursorOf([id, p], field) { return Number(p[field]) + ':' + id; }
+function readCursor(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const m = /^(\d{1,16}):([-A-Za-z0-9_]{4,100})$/.exec(String(v));
+  if (!m) bad('목록 위치가 올바르지 않습니다.');
+  return [Number(m[1]), m[2]];
+}
+// 최신 글부터 한 쪽씩 읽습니다. 비회원은 openAt이 있는 공개 글만 훑으므로 회원 글이 섞이지 않습니다.
+async function feed({guest, kind, before, see, uid, moderator}) {
+  const field = guest ? 'openAt' : 'createdAt', rows = [];
+  let cursor = readCursor(before), more = true;
+  for (let round = 0; round < 5 && more && rows.length <= PAGE; round++) {
+    let q = getDatabase().ref('communityPosts').orderByChild(field);
+    q = cursor ? q.startAt(1).endBefore(cursor[0], cursor[1]) : q.startAt(1);
+    const batch = [];
+    (await q.limitToLast(SCAN).get()).forEach(c => { batch.push([c.key, c.val()]); });
+    batch.reverse();
+    more = batch.length === SCAN;
+    if (batch.length) { const [id, p] = batch[batch.length - 1]; cursor = [Number(p[field]), id]; }
+    rows.push(...batch.filter(([, p]) => (!kind || p.kind === kind) && see(p)));
+  }
+  const page = rows.slice(0, PAGE);
+  const next = rows.length > PAGE ? cursorOf(page[PAGE - 1], field) : more && cursor ? cursor.join(':') : null;
+  return {items:page.map(([id, p]) => postView(id, p, uid, moderator)), next};
+}
+// 검색과 인기글은 최근 글을 잠시 기억해두고 고릅니다. 숨김·삭제가 바로 반영되도록 보여줄 글은 다시 읽습니다.
+const memory = new Map();
+async function remember(key, ms, load) {
+  const hit = memory.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const value = load();
+  memory.set(key, {value, until:Date.now() + ms});
+  value.catch(() => memory.delete(key));
+  return value;
+}
+async function recent(guest, limit, since = 1) {
   const rows = [];
-  snap.forEach(c => { if (OPEN_KINDS.has(c.val()?.kind)) rows.push([c.key, c.val()]); });
-  return rows;
+  (await getDatabase().ref('communityPosts').orderByChild(guest ? 'openAt' : 'createdAt').startAt(since).limitToLast(limit).get())
+    .forEach(c => { rows.push([c.key, c.val()]); });
+  return rows.reverse();
+}
+async function fresh(rows, see, uid, moderator) {
+  const snaps = await Promise.all(rows.map(([id]) => getDatabase().ref('communityPosts/' + id).get()));
+  return snaps.filter(x => x.exists() && see(x.val())).map(x => postView(x.key, x.val(), uid, moderator));
+}
+async function search(d, {guest, see, uid, moderator}) {
+  const words = trim(d.q, 40).toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean);
+  if (words.join('').length < 2) bad('검색어를 두 글자 이상 입력해주세요.');
+  const rows = await remember('search' + guest, 120000, () => recent(guest, SEARCH_SCAN));
+  const found = rows.filter(([, p]) => { const text = [p.title, p.body, p.nickname].join(' ').toLocaleLowerCase('ko-KR'); return words.every(w => text.includes(w)); });
+  return {items:await fresh(found.slice(0, 30), see, uid, moderator), next:null};
+}
+async function popular({guest, see, uid, moderator}) {
+  const rows = await remember('popular' + guest, 300000, async () => {
+    const score = p => (Number(p.reactions) || 0) * 2 + (Number(p.comments) || 0);
+    return (await recent(guest, 300, Date.now() - POPULAR_DAYS * 86400000)).filter(([, p]) => !p.hidden && score(p) >= 3)
+      .sort((a, b) => score(b[1]) - score(a[1])).slice(0, POPULAR_LIMIT + 5);
+  });
+  return {items:(await fresh(rows, p => !p.hidden && see(p), uid, moderator)).slice(0, POPULAR_LIMIT)};
+}
+function listing(action, d, who) {
+  if (d.kind && !KINDS.has(d.kind)) bad('게시판을 다시 선택해주세요.');
+  if (action === 'popular') return popular(who);
+  return action === 'search' ? search(d, who) : feed({...who, kind:d.kind, before:d.before});
 }
 async function commentRows(id, uid) {
   const snap = await getDatabase().ref('communityComments/' + id).orderByChild('createdAt').limitToLast(35).get();
@@ -76,8 +135,7 @@ async function commentRows(id, uid) {
 }
 // 로그인하지 않은 방문자는 공개 게시판의 숨기지 않은 글만 읽을 수 있습니다.
 async function guest(action, d) {
-  if (action === 'list')
-    return {items:(await openRows()).filter(([, p]) => !p.hidden).map(([id, p]) => postView(id, p, null)).sort((a, b) => b.createdAt - a.createdAt)};
+  if (LISTS.has(action)) return listing(action, d, {guest:true, uid:null, moderator:false, see:p => !p.hidden && OPEN_KINDS.has(p.kind)});
   const id = validId(d.id), p = (await getDatabase().ref('communityPosts/' + id).get()).val();
   if (!p || p.hidden || !OPEN_KINDS.has(p.kind)) bad('삭제되었거나 회원만 볼 수 있는 글입니다. 로그인 후 확인해주세요.', 'unauthenticated');
   return action === 'post' ? {item:postView(id, p, null)} : {items:await commentRows(id, null)};
@@ -91,7 +149,7 @@ async function readPost(id, m) {
 }
 async function callable(request) {
   const d=obj(request.data), action=trim(d.action,32), db=getDatabase();
-  if(!request.auth?.uid && ['list','post','comments'].includes(action)) return guest(action, d);
+  if(!request.auth?.uid && (LISTS.has(action) || ['post','comments'].includes(action))) return guest(action, d);
   const m=await member(request, action==='profile');
   switch(action) {
     case 'profile': return {nickname:m.nickname, moderator:m.isModerator, status:m.status};
@@ -103,15 +161,19 @@ async function callable(request) {
       await db.ref('communityProfiles/'+m.uid).set({nickname,updatedAt:Date.now()});
       return {nickname};
     }
-    case 'list': {
-      const [snap,open]=await Promise.all([
-        db.ref('communityPosts').orderByChild('createdAt').limitToLast(MAX_RESULTS).get(), openRows()]);
-      const found=new Map(open);
-      snap.forEach(c=>{found.set(c.key,c.val());});
-      const rows=[...found].filter(([,p])=>p && (!p.hidden || m.isModerator || p.authorUid===m.uid))
-        .map(([id,p])=>postView(id,p,m.uid,m.isModerator));
-      rows.sort((a,b)=>b.createdAt-a.createdAt);
-      return {items:rows};
+    case 'list': case 'search': case 'popular':
+      return listing(action, d, {guest:false, uid:m.uid, moderator:m.isModerator, see:p=>!p.hidden || m.isModerator || p.authorUid===m.uid});
+    case 'notices': {
+      const snap=await db.ref('communityNotices/'+m.uid).orderByChild('at').limitToLast(30).get();
+      const items=[];
+      snap.forEach(c=>{const v=c.val();items.push({id:c.key,title:trim(v.title,70),count:Number(v.count)||1,at:Number(v.at)||0,read:v.read===true});});
+      items.reverse();
+      return {items,unread:items.filter(x=>!x.read).length};
+    }
+    case 'readNotice': {
+      const ref=db.ref('communityNotices/'+m.uid+'/'+validId(d.id));
+      await ref.transaction(v=>v===null?null:{...v,read:true,count:0},undefined,false);
+      return {ok:true};
     }
     case 'post': {
       const id=validId(d.id);
@@ -138,7 +200,8 @@ async function callable(request) {
         ['communityReactions/'+id]:null,
         ['communityReports/'+id]:null,
         ['communityReportCounts/'+id]:null,
-        ['communityModerationQueue/'+id]:null
+        ['communityModerationQueue/'+id]:null,
+        ['communityNotices/'+p.authorUid+'/'+id]:null
       });
       return {ok:true};
     }
@@ -163,6 +226,9 @@ async function callable(request) {
       const ref=db.ref('communityComments/'+id).push();
       await ref.set({body,authorUid:m.uid,nickname:m.nickname,createdAt:Date.now()});
       await db.ref('communityPosts/'+id+'/comments').transaction(n=>(Number(n)||0)+1);
+      // 글마다 알림 하나를 두고 읽지 않은 댓글 수만 늘립니다. 누가 썼는지는 저장하지 않습니다.
+      if(p.authorUid!==m.uid)await db.ref('communityNotices/'+p.authorUid+'/'+id)
+        .transaction(v=>({title:trim(p.title,70),count:(v&&!v.read?Number(v.count)||0:0)+1,at:Date.now(),read:false}),undefined,false);
       return {id:ref.key};
     }
     case 'deleteComment': {
@@ -257,5 +323,5 @@ async function callable(request) {
   }
 }
 exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},callable);
-exports._testing={trim,personalContact,dateKey,postView,callable};
+exports._testing={forget:()=>memory.clear(),trim,personalContact,dateKey,postView,callable};
 exports._shared={member,quota,personalContact};

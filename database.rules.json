@@ -528,6 +528,15 @@
         "updatedAt"
       ]
     },
+    "communityNotices": {
+      ".read": false,
+      ".write": false,
+      "$uid": {
+        ".indexOn": [
+          "at"
+        ]
+      }
+    },
     "communityModerationLog": {
       ".read": false,
       ".write": false

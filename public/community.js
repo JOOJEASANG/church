@@ -9,12 +9,12 @@ import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/
 
 const callHub=httpsCallable(getFunctions(app,'asia-northeast3'),'communityHub',{timeout:45000});
 const deleteMyAccount=httpsCallable(getFunctions(app,'asia-northeast3'),'deleteMyAccount',{timeout:120000});
-const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],loading:false,postId:null,comments:[],installEvent:null,signingUp:false};
+const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],popular:[],notices:{items:[],unread:0},feed:{items:null,next:null,q:''},loaded:false,postId:null,comments:[],installEvent:null,signingUp:false};
 // 부서 화면에서 로그인하러 온 경우 로그인 창을 열고, 끝나면 돌려보냅니다.
 let groupLogin=new URL(location.href).searchParams.get('login')==='1';
 const $=(s,p=document)=>p.querySelector(s),$$=(s,p=document)=>[...p.querySelectorAll(s)];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=3#'+n+'"/></svg>';
+const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=4#'+n+'"/></svg>';
 const ib=(n,label)=>uiIcon(n)+'<span class="ib-label">'+label+'</span>';
 const cleanError=e=>authMessage(e)||String(e?.message||'요청을 처리하지 못했습니다.').replace(/^FirebaseError:\s*/i,'').replace(/^functions\/[\w-]+:\s*/i,'');
 async function api(action,payload={}){const r=await callHub({action,...payload});return r.data||{};}
@@ -26,29 +26,81 @@ function postUrl(id){const u=new URL(location.href);if(id)u.searchParams.set('po
 const linkify=text=>esc(text).replace(/https?:\/\/[^\s<]+?(?=(?:&(?:quot|gt|lt|#39);|[.,!?)\]])*(?:\s|$))/g,u=>'<a href="'+u+'" target="_blank" rel="nofollow ugc noopener noreferrer">'+u+'</a>');
 const labels={기도:'함께 기도해요',감사:'함께 감사해요',도움:'도움이 됐어요',질문:'공감해요'};
 function notice(message){const root=$('#toastRoot');root.textContent='';const box=document.createElement('div');box.className='toast';box.textContent=message;root.append(box);clearTimeout(notice.timer);notice.timer=setTimeout(()=>box.remove(),3500);}
+// 로그인 여부를 알기 전에 비회원 목록을 먼저 부르지 않습니다.
+let authReady=false;
 let dialogReturnFocus=null;
 function closeDialog(){if(state.postId){state.postId=null;postUrl(null);}$('#dialogRoot').innerHTML='';document.body.style.overflow='';dialogReturnFocus?.focus?.();dialogReturnFocus=null;}
 function dialog(html){if(!$('#dialogRoot').firstElementChild)dialogReturnFocus=document.activeElement;$('#dialogRoot').innerHTML='<div class="dialog-backdrop" id="dialogBackdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="크리스천 커뮤니티 대화상자"><button class="dialog-close" type="button" aria-label="닫기" data-action="close">×</button>'+html+'</section></div>';document.body.style.overflow='hidden';requestAnimationFrame(()=>$('#dialogRoot .dialog-close')?.focus());}
 function requireUser(){if(state.user&&state.profile)return true;if(state.postId)linkedPost=state.postId;authDialog();notice('로그인 후 이용할 수 있습니다.');return false;}
 function setTheme(value){if(!['light','dark','system'].includes(value))value='light';document.documentElement.dataset.theme=value;try{localStorage.setItem('theme',value);}catch{}const picker=$('#themeChoice');if(picker)picker.value=value;}
-function navigate(tab){if(!['home','community','play','me'].includes(tab))tab='home';state.tab=tab;$$('.tab-panel').forEach(p=>{const active=p.dataset.page===tab;p.classList.toggle('active',active);p.hidden=!active;});$$('.nav-btn').forEach(b=>{const active=b.dataset.nav===tab;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);window.scrollTo(0,0);if(tab==='community')renderFeed();if(tab==='me')renderProfile();}
+function navigate(tab){if(!['home','community','play','me'].includes(tab))tab='home';state.tab=tab;$$('.tab-panel').forEach(p=>{const active=p.dataset.page===tab;p.classList.toggle('active',active);p.hidden=!active;});$$('.nav-btn').forEach(b=>{const active=b.dataset.nav===tab;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);window.scrollTo(0,0);if(tab==='community'&&authReady)loadFeed();if(tab==='me')renderProfile();}
 function age(date){const s=(Date.now()-Number(date||0))/1000;if(s<60)return '방금';if(s<3600)return Math.max(1,Math.floor(s/60))+'분 전';if(s<86400)return Math.floor(s/3600)+'시간 전';return new Date(date).toLocaleDateString('ko-KR');}
 const kindStyle={자유:['talk','sky'],찬양:['music','coral'],자료:['folder','sun'],기도:['pray','coral'],감사:['heart','sun'],도움:['help','mint'],질문:['question','sky']};
 function card(p){const [icon,color]=kindStyle[p.kind]||['talk','mint'];return '<button type="button" class="post-card" data-open-post="'+esc(p.id)+'"><span class="post-mark t-'+color+'">'+uiIcon(icon)+'</span><span class="post-main"><span class="post-top"><span class="post-kind">'+esc(p.kind)+'</span><span>'+esc(p.nickname)+'</span><span class="post-date">'+esc(age(p.createdAt))+'</span></span><h3>'+esc(p.title)+'</h3><p>'+esc(p.body)+'</p><span class="post-bottom"><span>'+uiIcon('heart')+'<span class="sr-only">공감 </span>'+Number(p.reactions||0)+'</span><span>'+uiIcon('talk')+'<span class="sr-only">댓글 </span>'+Number(p.comments||0)+'</span></span></span></button>';}
 function renderSide(){const box=$('#sideAccount');if(!box)return;box.hidden=false;box.innerHTML=state.user&&state.profile?'<div class="side-me"><span class="avatar" aria-hidden="true">'+esc([...state.profile.nickname][0]||'')+'</span><div><b>'+esc(state.profile.nickname)+'</b><small>오늘도 반가워요</small></div></div><button class="primary-btn" type="button" data-action="newPost">글쓰기</button>':'<h2>함께 이야기해요</h2><p>가입하면 글과 댓글을 쓰고, 회원끼리 나누는 이야기도 볼 수 있어요.</p><button class="primary-btn" type="button" data-action="auth">로그인 · 가입</button>';}
+const emptyBox=text=>'<div class="empty-state">'+text+'</div>';
 function renderFeed(){
-  $$('.filter').forEach(b=>b.classList.toggle('active',b.dataset.filter===state.filter));
-  const items=state.posts.filter(p=>state.filter==='전체'||p.kind===state.filter);
-  const locked=!state.profile&&MEMBER_KINDS.includes(state.filter);
-  $('#communityFeed').innerHTML=!state.loaded?'<div class="empty-state">글을 불러오는 중입니다.</div>':locked?'<div class="empty-state"><p>'+esc(kindNames[state.filter])+' 글은 회원만 볼 수 있어요.</p><button class="primary-btn" type="button" data-action="auth">로그인 · 가입</button></div>':items.length?items.map(card).join(''):'<div class="empty-state">아직 글이 없습니다. 첫 이야기를 들려주세요.</div>';
-  $('#homeFeed').innerHTML=!state.loaded?'<div class="empty-state">글을 불러오는 중입니다.</div>':state.posts.length?state.posts.slice(0,8).map(card).join(''):'<div class="empty-state">첫 번째 이야기를 기다리고 있습니다.</div>';
+  $$('.filter').forEach(b=>{const on=b.dataset.filter===state.filter;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+  const f=state.feed,locked=!state.profile&&MEMBER_KINDS.includes(state.filter)&&!f.q;
+  $('#communityFeed').innerHTML=locked?emptyBox('<p>'+esc(kindNames[state.filter])+' 글은 회원만 볼 수 있어요.</p><button class="primary-btn" type="button" data-action="auth">로그인 · 가입</button>'):!f.items?emptyBox('글을 불러오는 중입니다.'):f.items.length?f.items.map(card).join(''):emptyBox(f.q?'찾는 글이 없습니다. 다른 낱말로 찾아보세요.':f.next?'최근 글에는 없습니다. 이전 글을 더 살펴보세요.':'아직 글이 없습니다. 첫 이야기를 들려주세요.');
+  $('#moreBtn').hidden=locked||!f.next;
+  $('#feedFilters').hidden=Boolean(f.q);
+  const status=$('#searchStatus');status.hidden=!f.q;
+  if(f.q)status.innerHTML='<span>‘'+esc(f.q)+'’ 검색 결과'+(f.items?' '+f.items.length+(f.items.length>=30?'개 이상':'개'):'')+'<br><small>'+(state.profile?'최근 글 500개에서 찾았어요':'회원 글은 로그인하면 함께 찾아요')+'</small></span><button class="text-btn" type="button" data-action="clearSearch">검색 지우기</button>';
 }
-async function refresh(){const uid=state.user?.uid;if(uid&&!state.profile){state.posts=[];state.loaded=true;renderFeed();return;}try{const r=await api('list');if(auth.currentUser?.uid!==uid)return;state.posts=r.items||[];state.loaded=true;renderFeed();}catch(e){if(auth.currentUser?.uid===uid){state.loaded=true;renderFeed();notice(cleanError(e));}}}
+function renderHome(){
+  $('#homeFeed').innerHTML=!state.loaded?emptyBox('글을 불러오는 중입니다.'):state.posts.length?state.posts.slice(0,8).map(card).join(''):emptyBox('첫 번째 이야기를 기다리고 있습니다.');
+  $('#popularBlock').hidden=!state.popular.length;
+  $('#popularList').innerHTML=state.popular.map(p=>'<li><button type="button" data-open-post="'+esc(p.id)+'"><span class="popular-title">'+esc(p.title)+'</span><span class="popular-meta">'+esc(p.kind)+' · 공감 '+Number(p.reactions||0)+' · 댓글 '+Number(p.comments||0)+'</span></button></li>').join('');
+}
+const waitingConsent=()=>Boolean(state.user&&!state.profile);
+// 게시판을 바꾸거나 로그인 상태가 달라지면 늦게 온 이전 응답은 버립니다.
+let feedTurn=0,homeTurn=0;
+async function loadFeed(more=false){
+  const f=state.feed,turn=++feedTurn;
+  if(!more){f.items=null;f.next=null;}
+  if(waitingConsent()){f.items=[];renderFeed();return;}
+  renderFeed();
+  if(!state.profile&&MEMBER_KINDS.includes(state.filter)&&!f.q)return;
+  const btn=$('#moreBtn');btn.disabled=true;
+  try{
+    const r=f.q?await api('search',{q:f.q}):await api('list',{kind:state.filter==='전체'?'':state.filter,before:more?f.next:''});
+    if(turn!==feedTurn)return;
+    const old=more?f.items||[]:[],known=new Set(old.map(p=>p.id)),added=(r.items||[]).filter(p=>!known.has(p.id));
+    f.items=[...old,...added];f.next=r.next||null;renderFeed();
+    if(more&&added.length)$('#communityFeed [data-open-post="'+CSS.escape(added[0].id)+'"]')?.focus({preventScroll:true});
+    else if(more)notice(f.next?'이 구간에는 글이 없습니다. 한 번 더 눌러주세요.':'마지막 글까지 모두 봤습니다.');
+  }catch(e){if(turn!==feedTurn)return;if(!f.items)f.items=[];renderFeed();notice(cleanError(e));}
+  finally{if(turn===feedTurn)btn.disabled=false;}
+}
+async function loadHome(){
+  const turn=++homeTurn;
+  if(waitingConsent()){state.posts=[];state.popular=[];state.loaded=true;renderHome();return;}
+  const [list,popular,box]=await Promise.allSettled([api('list'),api('popular'),state.profile?api('notices'):{items:[],unread:0}]);
+  if(turn!==homeTurn)return;
+  state.loaded=true;
+  if(list.status==='fulfilled')state.posts=list.value.items||[];else notice(cleanError(list.reason));
+  state.popular=popular.status==='fulfilled'?popular.value.items||[]:[];
+  if(box.status==='fulfilled')state.notices=box.value;
+  renderHome();renderNotices();
+}
+async function refresh(){await Promise.all([loadHome(),state.tab==='community'?loadFeed():null]);}
+function renderNotices(){
+  const n=Number(state.notices.unread||0),badge=$('#noticeCount');
+  $('#noticeBtn').hidden=!state.profile;badge.hidden=!n;badge.textContent=n>9?'9+':n;$('#noticeBtn').title=n?'알림 '+n+'개':'알림';
+}
+async function noticesDialog(){
+  if(!requireUser())return;
+  dialog('<h2>알림</h2><div id="noticeList"><p>불러오는 중입니다...</p></div>');
+  state.notices=await api('notices');renderNotices();
+  const el=$('#noticeList');if(!el)return;
+  el.innerHTML=state.notices.items.length?state.notices.items.map(n=>'<button type="button" class="notice-item'+(n.read?'':' unread')+'" data-open-post="'+esc(n.id)+'"><b>'+esc(n.title)+'</b><span>'+(n.read?'확인한 댓글':'새 댓글 '+n.count+'개')+' · '+esc(age(n.at))+'</span></button>').join(''):'<p class="helper-note">내 글에 댓글이 달리면 여기에서 알려드려요.</p>';
+}
 function renderProfile(){const box=$('#accountPanel');const actions=$('#accountActions');if(!state.user||!state.profile){box.innerHTML='<div class="empty-state">로그인하면 내 닉네임과 활동을 관리할 수 있습니다.</div>';actions.innerHTML='<button class="primary-btn" type="button" data-action="auth">로그인 · 가입하기</button>';return;}
 box.innerHTML='<h2>'+esc(state.profile.nickname)+'</h2><p>공용 나눔에서는 닉네임만 표시됩니다. 이메일 주소는 다른 사용자에게 공개하지 않습니다.</p><div class="field-row"><input id="nicknameInput" class="input" aria-label="수정할 닉네임" maxlength="20" value="'+esc(state.profile.nickname)+'"><button class="primary-btn" data-action="saveNickname" type="button">변경</button></div><p class="helper-note">실명·전화번호·교회명 공개는 필수가 아닙니다.</p>';
 actions.innerHTML=(state.profile.moderator?'<a class="outline-btn ib" href="/manage/" title="운영 관리">'+ib('shield','운영 관리')+'</a>':'')+'<button class="outline-btn ib" type="button" data-action="logout" title="로그아웃">'+ib('logout','로그아웃')+'</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
 }
-function updateAuthState(){const manage=$('#manageLink');if(manage)manage.hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';const authBtn=$('#authAction'),authLabel=state.user&&state.profile?'내 정보':'로그인 · 가입';(authBtn.querySelector('.ib-label')||authBtn).textContent=authLabel;authBtn.title=authLabel;authBtn.querySelector('use')?.setAttribute('href','/icons/ui.svg?v=3#'+(state.user&&state.profile?'user':'login'));renderProfile();renderSide();renderFeed();}
+function updateAuthState(){const manage=$('#manageLink');if(manage)manage.hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';const authBtn=$('#authAction'),authLabel=state.user&&state.profile?'내 정보':'로그인 · 가입';(authBtn.querySelector('.ib-label')||authBtn).textContent=authLabel;authBtn.title=authLabel;authBtn.querySelector('use')?.setAttribute('href','/icons/ui.svg?v=4#'+(state.user&&state.profile?'user':'login'));renderProfile();renderSide();renderNotices();renderHome();renderFeed();}
 function authDialog(mode='login'){
   const login=mode==='login';
   dialog('<h2>크리스천 커뮤니티</h2><p>어느 교회에 다니든 함께할 수 있어요. 교회 직분·전화번호는 필요하지 않습니다.</p>'+
@@ -94,8 +146,9 @@ async function googleSignIn(){
   catch(e){if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code)){await signInWithRedirect(auth,provider);}else{markLogin(false);throw e;}}
 }
 async function initializeUser(user,skipRefresh=false){
-  state.user=user;
-  if(!user){state.profile=null;state.posts=[];state.loaded=false;updateAuthState();await refresh();await openLinked();return;}
+  if(state.user?.uid!==user?.uid){state.feed={items:null,next:null,q:''};state.posts=[];state.popular=[];state.loaded=false;state.notices={items:[],unread:0};++feedTurn;++homeTurn;}
+  state.user=user;authReady=true;
+  if(!user){state.profile=null;updateAuthState();await refresh();await openLinked();return;}
   try{
     const profile=await api('profile',{agreed:sessionStorage.getItem('cc-consented')==='1'});
     if(auth.currentUser?.uid!==user.uid)return;
@@ -103,7 +156,7 @@ async function initializeUser(user,skipRefresh=false){
     updateAuthState();if(!linkedPost)afterLogin();else markLogin(false);if(!skipRefresh)await refresh();await openLinked();
   }catch(e){
     if(auth.currentUser?.uid!==user.uid)return;
-    state.profile=null;updateAuthState();
+    state.profile=null;updateAuthState();refresh();
     if(e.code==='functions/failed-precondition'){consentDialog();}
     else notice(cleanError(e));
   }
@@ -131,7 +184,7 @@ function renderComments(){
   el.innerHTML=state.comments.length?state.comments.map(c=>'<div class="comment-item"><div class="meta"><b>'+esc(c.nickname)+'</b><span>'+esc(age(c.createdAt))+'</span>'+(c.mine?'<button type="button" class="text-btn ib" title="댓글 삭제" data-action="deleteComment" data-comment="'+esc(c.id)+'">'+ib('trash','삭제')+'</button>':'')+'</div><p>'+esc(c.body)+'</p></div>').join(''):'<p class="helper-note">아직 댓글이 없습니다. 첫 응원이나 경험을 남겨주세요.</p>';
 }
 async function openPost(id){
-  const post=state.posts.find(p=>p.id===id)||(await api('post',{id})).item;
+  const post=[...state.feed.items||[],...state.posts,...state.popular].find(p=>p.id===id)||(await api('post',{id})).item;
   if(!post)return;
   const member=Boolean(state.profile);
   state.postId=id;state.post=post;state.comments=[];postUrl(id);
@@ -141,6 +194,7 @@ async function openPost(id){
   (post.mine?'<button class="ib" type="button" data-action="deletePost" title="내 글 삭제">'+ib('trash','내 글 삭제')+'</button>':'<button class="ib" type="button" data-action="reportPost" title="신고하기">'+ib('flag','신고하기')+'</button>')+
   (state.profile?.moderator?'<button class="ib" type="button" data-action="moderatePost" title="'+(post.reported?'게시물 복구':'게시물 숨기기')+'">'+(post.reported?ib('eye','게시물 복구'):ib('eye-off','게시물 숨기기'))+'</button>':'')+'</div><hr style="border:0;border-top:1px solid var(--line)"><h3>댓글</h3><div id="commentsArea"><p>댓글을 불러오는 중입니다...</p></div>'+
   (!member?'<button class="primary-btn" type="button" data-action="auth">로그인하고 댓글 쓰기</button>':'<form class="dialog-form" id="commentForm"><label class="field"><span>댓글'+(post.open?' (누구나 볼 수 있어요)':'')+'</span><textarea name="body" maxlength="400" minlength="2" placeholder="연락처 대신 공개 댓글로 소통해주세요." required></textarea></label><button class="primary-btn" type="submit">댓글 남기기</button></form>'));
+  if(state.notices.items.some(n=>n.id===id&&!n.read))api('readNotice',{id}).then(()=>{const n=state.notices.items.find(n=>n.id===id);if(n&&!n.read){n.read=true;state.notices.unread--;renderNotices();}}).catch(()=>{});
   await refreshComments();
 }
 async function openLinked(){
@@ -167,8 +221,8 @@ function appInstallTip(){dialog('<h2>크리스천 커뮤니티 앱 설치</h2><p
 document.addEventListener('click',async ev=>{
   const t=ev.target.closest('button,a');if(!t)return;
   if(t.matches('[data-nav]')){ev.preventDefault();navigate(t.dataset.nav);return;}
-  if(t.matches('[data-kind-nav]')){state.filter=t.dataset.kindNav;navigate('community');return;}
-  if(t.matches('[data-filter]')){state.filter=t.dataset.filter;renderFeed();return;}
+  if(t.matches('[data-kind-nav]')){state.filter=t.dataset.kindNav;clearSearch();navigate('community');return;}
+  if(t.matches('[data-filter]')){state.filter=t.dataset.filter;clearSearch();loadFeed();return;}
   if(t.matches('[data-open-post]')){try{await openPost(t.dataset.openPost);}catch(e){notice(cleanError(e));}return;}
   if(t.matches('[data-auth-mode]')){authDialog(t.dataset.authMode);return;}
   const action=t.dataset.action;if(!action)return;
@@ -177,6 +231,8 @@ document.addEventListener('click',async ev=>{
       case 'close':closeDialog();break;
       case 'auth':if(state.postId)linkedPost=state.postId;authDialog();break;
       case 'newPost':compose();break;
+      case 'notices':await noticesDialog();break;
+      case 'clearSearch':clearSearch();loadFeed();break;
       case 'sharePost':await sharePost();break;
       case 'google':await googleSignIn();break;
       case 'logout':await signOut(auth);closeDialog();notice('로그아웃했습니다.');break;
@@ -203,8 +259,15 @@ document.addEventListener('click',async ev=>{
     }
   }catch(e){notice(cleanError(e));}
 });
+function clearSearch(){state.feed.q='';$('#searchInput').value='';}
 document.addEventListener('submit',async ev=>{
   const form=ev.target;
+  if(form.id==='searchForm'){
+    ev.preventDefault();const q=form.elements.q.value.trim();
+    if(!q){clearSearch();loadFeed();return;}
+    if(q.replace(/\s/g,'').length<2){notice('검색어를 두 글자 이상 입력해주세요.');return;}
+    state.feed.q=q;loadFeed();return;
+  }
   if(!['authForm','composeForm','commentForm','reportForm'].includes(form.id))return;
   ev.preventDefault();
   const btn=form.querySelector('button[type=submit]');if(btn)btn.disabled=true;
@@ -214,7 +277,7 @@ document.addEventListener('submit',async ev=>{
       if(!requireUser())return;
       if(!form.elements.publicCheck.checked)throw Error('공개 안내를 확인해주세요.');
       await api('create',{kind:form.elements.kind.value,title:form.elements.title.value,body:form.elements.body.value});
-      closeDialog();state.filter='전체';navigate('community');await refresh();notice('글이 등록되었습니다.');
+      closeDialog();state.filter='전체';clearSearch();navigate('community');await loadHome();notice('글이 등록되었습니다.');
     }
     else if(form.id==='commentForm'){
       await api('comment',{id:state.postId,body:form.elements.body.value});form.reset();await refreshComments();await refresh();notice('댓글이 등록되었습니다.');
@@ -228,6 +291,7 @@ document.addEventListener('submit',async ev=>{
 $('#newPostBtn').addEventListener('click',()=>compose(state.filter==='전체'?'자유':state.filter));
 $('#authAction').addEventListener('click',()=>state.user&&state.profile?navigate('me'):authDialog());
 $('#homeQuizBtn').addEventListener('click',()=>{navigate('play');$('#bqLaunch')?.click();});
+$('#moreBtn').addEventListener('click',()=>loadFeed(true));
 $('#installHelpBtn').addEventListener('click',appInstallTip);
 $('#themeChoice').addEventListener('change',e=>setTheme(e.target.value));
 $('#themeChoice').value=document.documentElement.dataset.theme||'light';

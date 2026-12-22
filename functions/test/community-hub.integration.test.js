@@ -132,4 +132,61 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
       await Promise.allSettled([writer,other].map(uid=>auth.deleteUser(uid)));
     }
   });
+  test('더 보기, 검색, 인기글, 댓글 알림', async()=>{
+    const guest=(action,extra={})=>_testing.callable({data:{action,...extra}});
+    const [writer,other]=[ids[2]+'-more',ids[3]+'-more'];
+    const base=Date.now()-1000000,keys=[];
+    try{
+      for(const uid of [writer,other]){
+        await auth.createUser({uid,email:uid+'@example.test'});
+        await _testing.callable({auth:{uid},data:{action:'profile',agreed:true}});
+      }
+      // 같은 시각에 쓴 글도 빠지거나 겹치지 않아야 합니다.
+      for(let i=0;i<50;i++){
+        const open=i%2===0,at=base+Math.floor(i/4),ref=db.ref('communityPosts').push();
+        keys.push(ref.key);
+        await ref.set({kind:open?'찬양':'감사',title:'더보기 '+i,body:open?'은혜로운 찬양 이야기':'은혜로운 비밀 이야기',nickname:'별이',authorUid:writer,createdAt:at,updatedAt:at,reactions:i===10?9:i===11?20:0,comments:0,hidden:i===12,...(open?{openAt:at}:{})});
+      }
+      _testing.forget();
+      const walk=async(call,extra={})=>{const seen=[];let before;for(let n=0;n<20;n++){const r=await call('list',{...extra,before});assert.ok(r.items.length<=20);seen.push(...r.items.map(p=>p.id));if(!r.next)return seen;before=r.next;}assert.fail('목록이 끝나지 않습니다.');};
+      const mine=id=>keys.includes(id);
+      const all=(await walk((a,e)=>req(other,a,e))).filter(mine);
+      assert.equal(all.length,49);assert.equal(new Set(all).size,49);
+      assert.equal((await walk((a,e)=>req(other,a,e),{kind:'감사'})).filter(mine).length,25);
+      assert.equal((await walk(guest)).filter(mine).length,24);
+      assert.equal((await walk(guest,{kind:'감사'})).length,0);
+      await shouldFail('invalid-argument',()=>guest('list',{before:'x'}));
+      await shouldFail('invalid-argument',()=>guest('list',{kind:'없는게시판'}));
+      await shouldFail('invalid-argument',()=>guest('search',{q:'은'}));
+      assert.ok((await guest('search',{q:'은혜로운 찬양'})).items.length>0);
+      assert.equal((await guest('search',{q:'비밀 이야기'})).items.filter(p=>mine(p.id)).length,0);
+      assert.ok((await req(other,'search',{q:'비밀 이야기'})).items.length>0);
+      assert.ok((await guest('popular')).items.some(p=>p.id===keys[10]));
+      assert.ok(!(await guest('popular')).items.some(p=>p.id===keys[11]));
+      assert.ok((await req(other,'popular')).items.some(p=>p.id===keys[11]));
+      await db.ref('communityPosts/'+keys[10]+'/hidden').set(true);
+      assert.ok(!(await guest('popular')).items.some(p=>p.id===keys[10]));
+      assert.ok(!(await guest('search',{q:'더보기 10'})).items.some(p=>p.id===keys[10]));
+      const target=keys[20];
+      await req(writer,'comment',{id:target,body:'내가 쓴 댓글'});
+      assert.equal((await req(writer,'notices')).unread,0);
+      await req(other,'comment',{id:target,body:'첫 댓글'});await req(other,'comment',{id:target,body:'둘째 댓글'});
+      let box=await req(writer,'notices');
+      assert.equal(box.unread,1);assert.equal(box.items[0].count,2);assert.equal(box.items[0].id,target);
+      assert.ok(!JSON.stringify(box).includes(other));
+      await req(writer,'readNotice',{id:target});
+      assert.equal((await req(writer,'notices')).unread,0);
+      await req(other,'comment',{id:target,body:'셋째 댓글'});
+      box=await req(writer,'notices');assert.equal(box.unread,1);assert.equal(box.items[0].count,1);
+      await req(writer,'readNotice',{id:'-not-there'});
+      assert.equal((await req(writer,'notices')).items.length,1);
+      await req(writer,'delete',{id:target});
+      assert.equal((await req(writer,'notices')).items.length,0);
+      for(const action of ['notices','readNotice'])await shouldFail('unauthenticated',()=>guest(action,{id:target}));
+    }finally{
+      await Promise.all([...keys.flatMap(id=>['communityPosts/','communityComments/'].map(p=>db.ref(p+id).remove())),
+        ...[writer,other].flatMap(uid=>['users/','communityProfiles/','communityQuota/','communityNotices/'].map(p=>db.ref(p+uid).remove()))]);
+      await Promise.allSettled([writer,other].map(uid=>auth.deleteUser(uid)));
+    }
+  });
 }
