@@ -37,7 +37,7 @@ function renderProfile(){const box=$('#accountPanel');const actions=$('#accountA
 box.innerHTML='<h2>'+esc(state.profile.nickname)+'</h2><p>공용 나눔에서는 닉네임만 표시됩니다. 이메일 주소는 다른 사용자에게 공개하지 않습니다.</p><div class="field-row"><input id="nicknameInput" class="input" aria-label="수정할 닉네임" maxlength="20" value="'+esc(state.profile.nickname)+'"><button class="primary-btn" data-action="saveNickname" type="button">변경</button></div><p class="helper-note">실명·전화번호·교회명 공개는 필수가 아닙니다.</p>';
 actions.innerHTML=(state.profile.moderator?'<a class="outline-btn" href="/manage/">운영 관리</a>':'')+'<button class="outline-btn" type="button" data-action="logout">로그아웃</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
 }
-function updateAuthState(){$('#manageLink').hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';$('#authAction').textContent=state.user&&state.profile?'내 정보':'로그인 · 가입';renderProfile();renderFeed();}
+function updateAuthState(){const manage=$('#manageLink');if(manage)manage.hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';$('#authAction').textContent=state.user&&state.profile?'내 정보':'로그인 · 가입';renderProfile();renderFeed();}
 function authDialog(mode='login'){
   const login=mode==='login';
   dialog('<h2>크리스천 커뮤니티</h2><p>어느 교회에 다니든 함께할 수 있어요. 교회 직분·전화번호는 필요하지 않습니다.</p>'+
