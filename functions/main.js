@@ -17,3 +17,4 @@ exports.bibleQuizV2 = quizV2.bibleQuizV2;
 exports.escapeRoom = escapeRoom.escapeRoom;
 
 exports.communityHub = communityHub.communityHub;
+exports.youthGroup = require('./youth-group.js').youthGroup;

@@ -606,7 +606,8 @@ exports.deleteMyAccount = onCall({ timeoutSeconds: 120, memory: '512MiB' }, asyn
     collectUidMarkers(updates, 'prayedBy', uid),
     collectEscapeDeletes(updates, uid, escapePrefixes),
     collectCommunityDeletes(updates, uid),
-    collectQuizDeletes(updates, uid)
+    collectQuizDeletes(updates, uid),
+    require('./youth-group.js').collectYouthDeletes(updates, uid)
   ]);
 
   for (const postId of ownPostIds) {

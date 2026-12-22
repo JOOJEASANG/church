@@ -230,3 +230,4 @@ async function callable(request) {
 }
 exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},callable);
 exports._testing={trim,personalContact,dateKey,postView,callable};
+exports._shared={member,quota,personalContact};
