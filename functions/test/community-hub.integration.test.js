@@ -96,4 +96,40 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     assert.equal((await db.ref('communityReportCounts/'+postId).get()).exists(),false);
     assert.ok(!(await req(ids[0],'list')).items.some(p=>p.id===postId));
   });
+  test('비회원은 공개 게시판의 숨기지 않은 글만 읽는다', async()=>{
+    const guest=(action,extra={})=>_testing.callable({data:{action,...extra}});
+    const [writer,other]=[ids[0]+'-open',ids[1]+'-open'];
+    const made=[];
+    try{
+      for(const uid of [writer,other]){
+        await auth.createUser({uid,email:uid+'@example.test'});
+        await _testing.callable({auth:{uid},data:{action:'profile',agreed:true}});
+      }
+      const write=async kind=>{const r=await req(writer,'create',{kind,title:kind+' 게시판 글',body:'게시판 공개 범위를 확인하는 글입니다.'});made.push(r.id);return r.id;};
+      const open=await write('자유'),closed=await write('기도');
+      await req(other,'comment',{id:open,body:'반가워요'});
+      const seen=(await guest('list')).items;
+      assert.ok(seen.some(p=>p.id===open));
+      assert.ok(!seen.some(p=>p.id===closed));
+      assert.ok(seen.every(p=>p.open&&!p.mine));
+      assert.ok(!JSON.stringify(seen).includes(writer));
+      assert.equal((await guest('post',{id:open})).item.title,'자유 게시판 글');
+      const comments=(await guest('comments',{id:open})).items;
+      assert.equal(comments.length,1);
+      assert.equal(comments[0].mine,false);
+      for(const action of ['post','comments'])await shouldFail('unauthenticated',()=>guest(action,{id:closed}));
+      for(const action of ['create','comment','react','report','delete','moderate','adminOverview'])
+        await shouldFail('unauthenticated',()=>guest(action,{id:open,kind:'자유',title:'비회원 글',body:'비회원이 쓰려는 글입니다.'}));
+      const mine=(await req(other,'list')).items.map(p=>p.id);
+      assert.ok(mine.includes(open)&&mine.includes(closed));
+      assert.equal((await req(other,'post',{id:closed})).item.open,false);
+      await db.ref('communityPosts/'+open+'/hidden').set(true);
+      assert.ok(!(await guest('list')).items.some(p=>p.id===open));
+      for(const action of ['post','comments'])await shouldFail('unauthenticated',()=>guest(action,{id:open}));
+    }finally{
+      await Promise.all([...made.flatMap(id=>['communityPosts/','communityComments/'].map(p=>db.ref(p+id).remove())),
+        ...[writer,other].flatMap(uid=>['users/','communityProfiles/','communityQuota/'].map(p=>db.ref(p+uid).remove()))]);
+      await Promise.allSettled([writer,other].map(uid=>auth.deleteUser(uid)));
+    }
+  });
 }

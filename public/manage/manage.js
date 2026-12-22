@@ -12,7 +12,7 @@ const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value ?? '')
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=2#'+n+'"/></svg>';
+const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=3#'+n+'"/></svg>';
 const ib=(n,label)=>uiIcon(n)+'<span class="ib-label">'+label+'</span>';
 const state = { queue: [], recent: [], games: [], filter: 'pending', search: '', busy: false, authorized: false };
 let loadSequence = 0;
