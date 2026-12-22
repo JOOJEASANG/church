@@ -15,8 +15,8 @@ for (const size of [180, 192, 512]) {
 const maskableSvg = svg
   .replace('viewBox="0 0 512 512"', 'viewBox="-64 -64 640 640"')
   .replace(
-    '<rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bg)"/>',
-    '<rect x="-64" y="-64" width="640" height="640" fill="url(#bg)"/>'
+    '<rect x="0" y="0" width="512" height="512" rx="116" fill="#0B6B50"/>',
+    '<rect x="-64" y="-64" width="640" height="640" fill="#0B6B50"/>'
   );
 await sharp(Buffer.from(maskableSvg)).resize(512, 512).png()
   .toFile(fileURLToPath(new URL('icon-maskable-512.png', iconDir)));

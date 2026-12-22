@@ -3,18 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#174b47">
+  <meta name="theme-color" content="#0b6b50">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="크리스천 커뮤니티">
-  <meta name="description" content="모든 기독교인이 함께 기도하고, 이야기를 나누고, 도움을 주고받고, 성경 게임을 즐기는 공간">
-  <link rel="manifest" href="/manifest.json?v=20261221c">
-  <link rel="icon" href="/icons/icon.svg?v=20261221b" type="image/svg+xml">
-  <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png?v=20261221b">
+  <meta name="description" content="중·고등부와 청년부가 퀴즈로 웃고, 말씀으로 나누고, 서로를 위해 기도하는 공간">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="크리스천 커뮤니티">
+  <meta property="og:description" content="중·고등부와 청년부를 위한 모임 공간. 퀴즈, 말씀, 나눔, 기도를 함께해요.">
+  <meta property="og:url" content="https://church-korea.web.app/">
+  <meta property="og:image" content="https://church-korea.web.app/img/share.png">
+  <link rel="manifest" href="/manifest.json?v=20261222">
+  <link rel="icon" href="/icons/icon.svg?v=20261222" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png?v=20261222">
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="/fonts/pretendard.css">
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/community.css">
-  <title>크리스천 커뮤니티 | 함께 기도하고 나누는 공간</title>
+  <title>크리스천 커뮤니티 | 함께 웃고, 말씀으로 가까이</title>
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'}catch{}</script>
 </head>
 <body>
@@ -22,13 +29,14 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/?tab=home" aria-label="크리스천 커뮤니티 홈">
-        <img class="brand-symbol" src="/icons/icon.svg?v=20261221b" width="40" height="40" alt="" decoding="async"><span><strong>크리스천 커뮤니티</strong><small>CHRISTIAN COMMUNITY</small></span>
+        <img class="brand-symbol" src="/icons/icon.svg?v=20261222" width="40" height="40" alt="" decoding="async"><span><strong>크리스천 커뮤니티</strong><small>함께 웃고, 말씀으로 가까이</small></span>
       </a>
       <nav class="desktop-nav" aria-label="PC 상단 메뉴">
-        <button class="nav-btn active" data-nav="home" type="button"><span aria-hidden="true">⌂</span><small>홈</small></button>
-        <button class="nav-btn" data-nav="community" type="button"><span aria-hidden="true">♡</span><small>함께 나눔</small></button>
-        <button class="nav-btn" data-nav="play" type="button"><span aria-hidden="true">✦</span><small>즐기기</small></button>
-        <button class="nav-btn" data-nav="me" type="button"><span aria-hidden="true">♙</span><small>내정보</small></button>
+        <button class="nav-btn active" data-nav="home" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#home"/></svg><small>홈</small></button>
+        <a class="nav-btn" href="/group/"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#group"/></svg><small>우리 부서</small></a>
+        <button class="nav-btn" data-nav="community" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#talk"/></svg><small>함께 나눔</small></button>
+        <button class="nav-btn" data-nav="play" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#play"/></svg><small>즐기기</small></button>
+        <button class="nav-btn" data-nav="me" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#user"/></svg><small>내정보</small></button>
       </nav>
       <div class="header-actions">
         <span id="signedInBadge" class="signed-in" hidden></span>
@@ -40,39 +48,44 @@
   <main class="main" id="appMain">
     <section class="tab-panel active" id="page-home" data-page="home">
       <div class="hero">
-        <span class="eyebrow">함께여서 더 따뜻한 신앙생활</span>
-        <h1>교회는 달라도,<br><em>우리는 함께</em>할 수 있어요.</h1>
-        <p>어느 교회에 다니든 괜찮습니다. 일상의 고민을 나누고, 서로를 위해 기도하고, 함께 즐기는 크리스천 공간입니다.</p>
-        <div class="hero-actions">
-          <button class="primary-btn" type="button" data-nav="community">함께 나누기 <span aria-hidden="true">→</span></button>
-          <button class="white-btn" type="button" data-nav="play">함께 즐기기</button>
+        <div>
+          <h1>함께 웃고,<br>말씀으로 가까워져요</h1>
+          <p>중·고등부와 청년부를 위한 모임 공간입니다. 학생은 가입 없이 별명만 적으면 바로 참여해요.</p>
+          <form class="code-form" action="/play/" method="get">
+            <label class="sr-only" for="homeCode">모임 코드</label>
+            <input id="homeCode" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="코드 6자리" required>
+            <button type="submit">참여하기</button>
+          </form>
+          <a class="hero-link" href="/group/">선생님은 여기서 모임을 열어요 <svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#arrow"/></svg></a>
         </div>
-        <span class="hero-orbit orbit-one" aria-hidden="true"></span><span class="hero-orbit orbit-two" aria-hidden="true"></span>
+        <ol class="meeting-bubble" aria-label="모임 순서">
+          <li><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#play"/></svg><strong>퀴즈</strong><span>휴대폰으로 같이 풀고</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#book"/></svg><strong>말씀</strong><span>오늘 본문을 읽고</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#talk"/></svg><strong>나눔</strong><span>내 이야기를 한 줄 남기고</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#pray"/></svg><strong>기도</strong><span>서로를 위해 기도해요</span></li>
+        </ol>
       </div>
       <section class="section-block">
-        <div class="section-head"><div><span class="overline">TODAY TOGETHER</span><h2>오늘, 무엇을 함께할까요?</h2></div></div>
-        <div class="feature-grid">
-          <button class="feature-card" data-kind-nav="기도" type="button"><span class="feature-icon sage" aria-hidden="true">🙏</span><strong>기도를 부탁해요</strong><small>서로의 하루를 위해 기도하기</small><span class="feature-arrow" aria-hidden="true">↗</span></button>
-          <button class="feature-card" data-kind-nav="감사" type="button"><span class="feature-icon peach" aria-hidden="true">💛</span><strong>감사를 나눠요</strong><small>작은 감사와 은혜를 함께</small><span class="feature-arrow" aria-hidden="true">↗</span></button>
-          <button class="feature-card" data-kind-nav="도움" type="button"><span class="feature-icon blue" aria-hidden="true">🤝</span><strong>서로 도와요</strong><small>재능·정보·생활 경험 나누기</small><span class="feature-arrow" aria-hidden="true">↗</span></button>
-          <button class="feature-card" data-kind-nav="질문" type="button"><span class="feature-icon lilac" aria-hidden="true">💬</span><strong>함께 생각해요</strong><small>신앙과 일상 속 질문 나누기</small><span class="feature-arrow" aria-hidden="true">↗</span></button>
-        </div>
-      </section>
-      <section class="section-block">
-        <div class="section-head"><div><span class="overline">PLAY & CONNECT</span><h2>함께해서 더 재미있는 시간</h2></div><button type="button" class="text-btn" data-nav="play">더 보기 ›</button></div>
+        <div class="section-head"><h2>모임을 더 재미있게</h2></div>
         <div class="play-promo">
-          <a class="promo-card dark-promo" href="/escape/"><span>게임 만들기 · QR · 조별 대결</span><strong>성경 방탈출</strong><small>문제를 풀고 암호 조각을 모아 마지막 문을 여세요</small><b>도전하기 ↗</b></a>
-          <button class="promo-card light-promo" id="homeQuizBtn" type="button"><span>말씀 공부 · 성경 66권</span><strong>성경퀴즈</strong><small>혼자 공부하거나 함께 대결해보세요</small><b>퀴즈 시작 ↗</b></button>
+          <a class="promo-card dark-promo" href="/escape/"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#key"/></svg><strong>성경 방탈출</strong><small>QR을 찾아 문제를 풀고, 암호 조각을 모아 마지막 문을 여세요.</small><b>방탈출 시작 <svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#arrow"/></svg></b></a>
+          <button class="promo-card light-promo" id="homeQuizBtn" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#book"/></svg><strong>성경퀴즈</strong><small>혼자 공부하거나 친구와 대결해보세요.</small><b>퀴즈 시작 <svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#arrow"/></svg></b></button>
         </div>
       </section>
       <section class="section-block">
-        <div class="section-head"><div><span class="overline">COMMUNITY STORIES</span><h2>방금 올라온 나눔</h2></div><button class="text-btn" data-nav="community" type="button">모두 보기 ›</button></div>
+        <div class="section-head"><h2>다른 교회 친구들과 나눠요</h2><button class="text-btn" data-nav="community" type="button">모두 보기</button></div>
+        <div class="kind-row">
+          <button class="kind-btn" data-kind-nav="기도" type="button"><svg class="icon t-coral" aria-hidden="true"><use href="/icons/ui.svg#pray"/></svg>기도 부탁</button>
+          <button class="kind-btn" data-kind-nav="감사" type="button"><svg class="icon t-sun" aria-hidden="true"><use href="/icons/ui.svg#heart"/></svg>감사 나눔</button>
+          <button class="kind-btn" data-kind-nav="도움" type="button"><svg class="icon t-mint" aria-hidden="true"><use href="/icons/ui.svg#help"/></svg>서로 도움</button>
+          <button class="kind-btn" data-kind-nav="질문" type="button"><svg class="icon t-sky" aria-hidden="true"><use href="/icons/ui.svg#question"/></svg>신앙 질문</button>
+        </div>
         <div id="homeFeed" class="post-grid"><div class="empty-state">로그인하면 새 나눔을 확인할 수 있습니다.</div></div>
       </section>
       <div class="notice-strip"><strong>안전한 나눔을 위해</strong><span>게시물은 회원에게 공개됩니다. 연락처·상세 주소·민감한 개인정보는 올리지 마세요. 긴급한 위기 상황에서는 전문기관에 즉시 도움을 요청하세요.</span></div>
     </section>
     <section class="tab-panel" id="page-community" data-page="community" hidden>
-      <div class="page-intro"><span class="overline">TOGETHER, NOT ALONE</span><h1>함께 나눔</h1><p>힘든 일도, 기쁜 일도, 도움이 필요한 순간도 함께 나눠보세요.</p></div>
+      <div class="page-intro"><h1>함께 나눔</h1><p>힘든 일도, 기쁜 일도, 도움이 필요한 순간도 함께 나눠보세요.</p></div>
       <div class="section-head"><div><h2>우리의 이야기</h2><p class="sub">다른 교회 성도들도 함께 참여할 수 있는 공간입니다.</p></div><button class="primary-btn small-btn" type="button" id="newPostBtn">+ 글쓰기</button></div>
       <div id="feedFilters" class="filter-row" role="group" aria-label="나눔 유형">
         <button class="filter active" type="button" data-filter="전체">전체</button>
@@ -84,15 +97,15 @@
       <div id="communityFeed" class="post-grid"><div class="empty-state">로그인하면 나눔에 참여할 수 있습니다.</div></div>
     </section>
     <section class="tab-panel" id="page-play" data-page="play" hidden>
-      <div class="page-intro"><span class="overline">LEARN & PLAY</span><h1>함께 즐기기</h1><p>말씀을 배우고, 직접 문제를 만들고, 친구·교회·수련회 팀과 함께 도전해보세요.</p></div>
+      <div class="page-intro"><h1>함께 즐기기</h1><p>말씀을 배우고, 직접 문제를 만들고, 친구·교회·수련회 팀과 함께 도전해보세요.</p></div>
       <div class="play-list">
-        <a class="play-list-card" href="/escape/"><span class="play-list-icon">🗝️</span><div><small>CREATE & ESCAPE</small><h2>성경 방탈출</h2><p>문제별 QR코드 · 힌트 · 최종 암호 · 개인/조별 플레이 · 직접 제작·공유</p></div><span class="right-arrow" aria-hidden="true">↗</span></a>
-        <button class="play-list-card" type="button" id="bqLaunch"><span class="play-list-icon">📖</span><div><small>BIBLE QUIZ</small><h2>성경퀴즈와 말씀 공부</h2><p>66권 성경퀴즈 · 공부 모드 · 문제 만들기 · 온라인 대결</p></div><span class="right-arrow" aria-hidden="true">↗</span></button>
+        <a class="play-list-card" href="/escape/"><span class="play-list-icon t-coral"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#key"/></svg></span><div><h2>성경 방탈출</h2><p>문제별 QR코드 · 힌트 · 최종 암호 · 개인/조별 플레이 · 직접 제작·공유</p></div><span class="right-arrow"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#arrow"/></svg></span></a>
+        <button class="play-list-card" type="button" id="bqLaunch"><span class="play-list-icon t-sun"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#book"/></svg></span><div><h2>성경퀴즈와 말씀 공부</h2><p>66권 성경퀴즈 · 공부 모드 · 문제 만들기 · 온라인 대결</p></div><span class="right-arrow"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#arrow"/></svg></span></button>
       </div>
       <div class="notice-strip"><strong>만든 게임을 공유해보세요</strong><span>교회 행사나 중고등부 수련회에서 사용한 방탈출을 공개하면 다른 교회에서도 활용할 수 있습니다.</span></div>
     </section>
     <section class="tab-panel" id="page-me" data-page="me" hidden>
-      <div class="page-intro"><span class="overline">MY COMMUNITY</span><h1>내 정보</h1><p>닉네임, 테마, 계정과 이용 안내를 관리합니다.</p></div>
+      <div class="page-intro"><h1>내 정보</h1><p>닉네임, 테마, 계정과 이용 안내를 관리합니다.</p></div>
       <div class="account-panel" id="accountPanel"><div class="empty-state">로그인 후 내 정보를 관리할 수 있습니다.</div></div>
       <div class="settings-panel">
         <div><strong>화면 테마</strong><p>라이트·다크·기기 설정 중 선택하세요.</p></div>
@@ -106,10 +119,11 @@
   </main>
 
   <nav class="bottom-nav" aria-label="메인 메뉴">
-    <button class="nav-btn active" data-nav="home" type="button"><span aria-hidden="true">⌂</span><small>홈</small></button>
-    <button class="nav-btn" data-nav="community" type="button"><span aria-hidden="true">♡</span><small>함께 나눔</small></button>
-    <button class="nav-btn" data-nav="play" type="button"><span aria-hidden="true">✦</span><small>즐기기</small></button>
-    <button class="nav-btn" data-nav="me" type="button"><span aria-hidden="true">♙</span><small>내정보</small></button>
+    <button class="nav-btn active" data-nav="home" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#home"/></svg><small>홈</small></button>
+        <a class="nav-btn" href="/group/"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#group"/></svg><small>우리 부서</small></a>
+    <button class="nav-btn" data-nav="community" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#talk"/></svg><small>함께 나눔</small></button>
+    <button class="nav-btn" data-nav="play" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#play"/></svg><small>즐기기</small></button>
+    <button class="nav-btn" data-nav="me" type="button"><svg class="icon" aria-hidden="true"><use href="/icons/ui.svg#user"/></svg><small>내정보</small></button>
   </nav>
   <div id="dialogRoot"></div>
   <div id="toastRoot" aria-live="polite"></div>

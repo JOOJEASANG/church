@@ -1,0 +1,139 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+  test('청소년 모임 통합 테스트는 Firebase Auth + Database Emulator에서 실행', { skip: true }, () => {});
+} else {
+  process.env.FIREBASE_CONFIG = JSON.stringify({ projectId: 'church-399cb',
+    databaseURL: 'https://church-399cb-default-rtdb.firebaseio.com', storageBucket: 'church-399cb.firebasestorage.app' });
+  const { deleteMyAccount } = require('../index.js');
+  const { handle, helpNeeded } = require('../youth-group.js')._testing;
+  const { getDatabase } = require('firebase-admin/database');
+  const { getAuth } = require('firebase-admin/auth');
+  const { getApp, deleteApp } = require('firebase-admin/app');
+  const db = getDatabase();
+  const [owner, second, student, outsider] = ['owner', 'second', 'student', 'outsider'].map((v) => `youth-${process.pid}-${v}`);
+  const all = [owner, second, student, outsider];
+  const as = (uid, action, d = {}) => handle({ auth: { uid }, data: { action, ...d } });
+  const guest = (action, d = {}) => handle({ data: { action, ...d } });
+  const fails = (code, run) => assert.rejects(run, (e) => { assert.equal(e.code, code, e.message); return true; });
+  const meetingInput = { title: '걱정 대신 기도', passage: '빌립보서 4:6-7', question: '요즘 가장 큰 걱정은 무엇인가요?', quiz: { count: 5, audience: '청소년' } };
+  let gid;
+
+  test.before(async () => {
+    for (const uid of all) {
+      await getAuth().createUser({ uid, email: uid + '@example.test' });
+      await db.ref('users/' + uid).set({ displayName: '회원', phone: '', role: '성도', status: 'pending' });
+    }
+  });
+  test.after(async () => {
+    if (gid && (await db.ref('youthGroups/' + gid).get()).exists()) await as(second, 'deleteGroup', { groupId: gid, confirm: '우리 중등부' });
+    await Promise.all(all.flatMap((uid) => [db.ref('users/' + uid).remove(), db.ref('communityQuota/' + uid).remove(), getAuth().deleteUser(uid).catch(() => {})]));
+    await deleteApp(getApp());
+  });
+
+  test('부서: 초대 코드 → 승인 대기 → 승인 → 교사 지정', async () => {
+    await fails('unauthenticated', () => guest('myGroups'));
+    gid = (await as(owner, 'createGroup', { name: '우리 중등부', dept: '중등부', displayName: '김쌤' })).id;
+    const { inviteCode } = await as(owner, 'group', { groupId: gid });
+    await fails('permission-denied', () => as(outsider, 'group', { groupId: gid }));
+    for (const [uid, name] of [[second, '박쌤'], [student, '하늘']]) await as(uid, 'joinGroup', { code: inviteCode, displayName: name });
+    await fails('permission-denied', () => as(student, 'group', { groupId: gid }));
+    await fails('permission-denied', () => as(student, 'setMember', { groupId: gid, uid: student, change: 'approve' }));
+    for (const uid of [second, student]) await as(owner, 'setMember', { groupId: gid, uid, change: 'approve' });
+    // 승인된 뒤 코드를 다시 넣어도 상태가 되돌아가지 않아야 합니다.
+    await as(student, 'joinGroup', { code: inviteCode, displayName: '바꾼 이름' });
+    const seen = await as(student, 'group', { groupId: gid });
+    assert.equal(seen.inviteCode, '');
+    assert.ok(!JSON.stringify(seen.members).includes(owner), '학생에게 UID가 노출되면 안 됩니다');
+    await fails('failed-precondition', () => as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드려요', visibility: 'teachers' }));
+    await fails('permission-denied', () => as(second, 'setMember', { groupId: gid, uid: second, change: 'teacher' }));
+    await as(owner, 'setMember', { groupId: gid, uid: second, change: 'teacher' });
+    await fails('permission-denied', () => as(second, 'setMember', { groupId: gid, uid: student, change: 'teacher' }));
+    await fails('failed-precondition', () => as(second, 'setMember', { groupId: gid, uid: owner, change: 'remove' }));
+  });
+
+  test('모임: 가입 없이 참가 → 퀴즈 → 정답 공개 → 나눔 → 종료 정리', async () => {
+    await fails('permission-denied', () => as(student, 'createMeeting', { groupId: gid, ...meetingInput }));
+    let host = await as(owner, 'createMeeting', { groupId: gid, ...meetingInput });
+    const meetingId = host.id;
+    const go = (step, uid = owner) => as(uid, 'advance', { meetingId, step, index: host.quiz.index }).then((v) => { host = v; return v; });
+    await fails('failed-precondition', () => go('start'));
+    assert.ok((await as(owner, 'meetingQr', { meetingId })).url.endsWith('?code=' + host.code));
+    await fails('invalid-argument', () => guest('playJoin', { code: host.code, name: '010-1234-5678' }));
+    const joined = await Promise.all(['별이', '바다'].map((name) => guest('playJoin', { code: host.code, name })));
+    const [a, b] = joined.map((j) => j.token);
+    await fails('already-exists', () => guest('playJoin', { code: host.code, name: '별 이' }));
+    await fails('unauthenticated', () => guest('playGet', { token: a.split('.')[0] + '.wrong' }));
+    assert.equal((await as(owner, 'meeting', { meetingId })).quiz.board.length, 2);
+
+    await go('start');
+    const view = (await guest('playGet', { token: a })).view;
+    assert.equal(view.quiz.solution, null);
+    assert.ok(!JSON.stringify(view).includes('explanation'));
+    const { quizRoomId } = (await db.ref('youthMeetings/' + meetingId).get()).val();
+    const answer = (await db.ref(`quizV2CompetitionRooms/${quizRoomId}/questions/0/answer`).get()).val();
+    const after = (await guest('playAnswer', { token: a, index: 0, selected: answer })).view;
+    assert.ok(after.me.score >= 100 && after.me.answered && after.me.rank === 1);
+    await fails('already-exists', () => guest('playAnswer', { token: a, index: 0, selected: answer }));
+    await go('reveal', second);
+    assert.equal(host.quiz.solution.answer, answer);
+    await fails('failed-precondition', () => guest('playAnswer', { token: b, index: 0, selected: answer }));
+    // 같은 "다음"이 두 번 들어와도 한 문제만 넘어갑니다.
+    await as(owner, 'advance', { meetingId, step: 'next', index: 0 });
+    host = await as(owner, 'advance', { meetingId, step: 'next', index: 0 });
+    assert.equal(host.quiz.index, 1);
+    await fails('failed-precondition', () => guest('playNote', { token: a, body: '아직 퀴즈 중' }));
+    while (host.status === 'quiz') await go('next');
+    assert.equal(host.status, 'share');
+
+    await guest('playNote', { token: a, body: '시험이 걱정이에요' });
+    const secret = await guest('playNote', { token: a, kind: 'prayer', body: '요즘 살기 싫어요', visibility: 'teachers' });
+    assert.equal(secret.help, true);
+    const other = (await guest('playGet', { token: b })).view;
+    assert.deepEqual(other.notes.map((n) => n.body), ['시험이 걱정이에요']);
+    assert.equal((await as(second, 'meeting', { meetingId })).notes.length, 2);
+    assert.equal((await as(student, 'group', { groupId: gid })).meetings[0].notes.length, 1);
+    await guest('playNote', { token: a, body: '세 번째 나눔' });
+    await fails('resource-exhausted', () => guest('playNote', { token: a, body: '네 번째 나눔' }));
+
+    await go('close');
+    await fails('unauthenticated', () => guest('playGet', { token: a }));
+    assert.equal((await db.ref('quizV2CompetitionRooms/' + quizRoomId).get()).exists(), false);
+    assert.equal((await db.ref('youthGuests').orderByChild('meetingId').equalTo(meetingId).get()).exists(), false);
+    assert.equal((await as(owner, 'meeting', { meetingId })).notes.length, 3);
+  });
+
+  test('기도: 공개 범위, 함께 기도, 응답 기록', async () => {
+    await as(student, 'addPrayer', { groupId: gid, body: '친구와 화해하고 싶어요', visibility: 'group' });
+    await as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드리는 기도', visibility: 'teachers' });
+    await as(second, 'addPrayer', { groupId: gid, body: '교사들을 위한 기도', visibility: 'teachers' });
+    const mine = (await as(student, 'group', { groupId: gid })).prayers;
+    assert.deepEqual(mine.map((p) => p.body).sort(), ['선생님께만 드리는 기도', '친구와 화해하고 싶어요']);
+    const target = mine.find((p) => p.visibility === 'group').id;
+    await as(owner, 'pray', { groupId: gid, prayerId: target });
+    const again = await as(owner, 'pray', { groupId: gid, prayerId: target });
+    assert.equal(again.prayers.find((p) => p.id === target).count, 1);
+    await fails('permission-denied', () => as(owner, 'answerPrayer', { groupId: gid, prayerId: target, body: '대신 씀' }));
+    const answered = await as(student, 'answerPrayer', { groupId: gid, prayerId: target, body: '먼저 사과했어요' });
+    assert.ok(answered.prayers.find((p) => p.id === target).answeredAt);
+  });
+
+  test('탈퇴: 만든 교사가 떠나면 다른 교사에게 넘기고 본인 기도는 지운다', async () => {
+    await as(owner, 'addPrayer', { groupId: gid, body: '떠나는 교사의 기도', visibility: 'group' });
+    await deleteMyAccount.run({ auth: { uid: owner }, data: { confirmation: '삭제' } });
+    const group = await as(second, 'group', { groupId: gid });
+    assert.equal(group.owner, true);
+    assert.ok(!group.prayers.some((p) => p.body === '떠나는 교사의 기도'));
+    await as(student, 'leaveGroup', { groupId: gid });
+    await deleteMyAccount.run({ auth: { uid: second }, data: { confirmation: '삭제' } });
+    for (const path of ['youthGroups', 'youthPrayers']) assert.equal((await db.ref(`${path}/${gid}`).get()).exists(), false);
+    assert.equal((await db.ref('youthMeetings').orderByChild('groupId').equalTo(gid).get()).exists(), false);
+  });
+
+  test('위기 표현은 안내 대상으로 분류한다', () => {
+    assert.equal(helpNeeded('자꾸 죽고 싶다는 생각이 들어요'), true);
+    assert.equal(helpNeeded('시험이 걱정이에요'), false);
+  });
+}

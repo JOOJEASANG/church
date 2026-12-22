@@ -1,0 +1,201 @@
+import { app as firebaseApp, auth } from '/firebase-init.js';
+import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-functions.js';
+import { esc, toast, day, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
+
+const call = httpsCallable(getFunctions(firebaseApp, 'asia-northeast3'), 'youthGroup', { timeout: 45000 });
+const app = document.getElementById('app');
+const back = document.getElementById('backBtn');
+const state = { screen: '', group: null, meeting: null, qr: null, timer: null, busy: false, drawn: '', nickname: '' };
+const api = async (action, data = {}) => (await call({ action, ...data })).data;
+const PRESETS = [
+  { title: '걱정 대신 기도', passage: '빌립보서 4:6-7', question: '요즘 가장 크게 걱정하는 일은 무엇인가요? 그 일을 어떻게 기도로 바꿔볼까요?' },
+  { title: '다시 시작하는 용기', passage: '요한복음 21:15-17', question: '베드로처럼 실수한 뒤 다시 시작했던 적이 있나요? 그때 어떤 말이 힘이 되었나요?' },
+  { title: '서로의 짐 나누기', passage: '갈라디아서 6:2', question: '이번 주에 내가 덜어줄 수 있는 친구의 짐은 무엇일까요?' },
+  { title: '함께라서 좋은 이유', passage: '전도서 4:9-12', question: '누군가와 함께여서 이겨낸 일이 있나요?' }
+];
+const DEPTS = ['중등부', '고등부', '청년부', '연합'];
+const button = (label, action, data = {}, kind = 'outline-btn') => `<button type="button" class="${kind}" data-do="${action}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
+const field = (label, name, attrs = '', value = '') => `<label class="field"><span>${label}</span><input class="input" name="${name}" value="${esc(value)}" required ${attrs}></label>`;
+function show(screen, html) {
+  clearTimeout(state.timer);
+  state.screen = screen; state.drawn = '';
+  back.hidden = ['home', 'login'].includes(screen);
+  document.body.classList.toggle('hosting', screen === 'meeting');
+  app.innerHTML = html;
+  scrollTo(0, 0);
+}
+
+function loginScreen() {
+  show('login', `<section class="account-panel center"><h1>우리 부서 공간</h1><p>부서를 만들거나 부서 기도에 참여하려면 로그인해주세요.</p>
+    <div class="group-actions"><a class="primary-btn" href="/?login=1">로그인 · 가입</a><a class="outline-btn" href="/play/">코드로 모임만 참여하기</a></div>
+    <p class="helper-note">회원가입은 만 14세 이상만 할 수 있습니다. 모임 참여에는 가입이 필요 없습니다.</p></section>`);
+}
+async function home() {
+  history.replaceState(null, '', '/group/');
+  Object.assign(state, { group: null, meeting: null });
+  const { groups, nickname } = await api('myGroups');
+  state.nickname = nickname;
+  show('home', `<div class="page-intro"><h1>우리 부서</h1><p>퀴즈로 웃고, 말씀으로 나누고, 서로를 위해 기도하는 공간입니다.</p></div>
+    <div class="group-list">${groups.map((g) => `<button type="button" class="play-list-card" data-do="open" data-id="${esc(g.id)}" ${g.status === 'active' ? '' : 'disabled'}><div><small>${esc(g.dept)}</small><h2>${esc(g.name)}</h2><p>${g.status === 'active' ? `${g.role === 'teacher' ? '선생님' : '학생'} · ${g.members}명` : '선생님의 승인을 기다리고 있어요'}</p></div></button>`).join('') || '<p class="empty-state">아직 참여한 부서가 없습니다.</p>'}</div>
+    <div class="group-columns">
+      <form class="account-panel" data-form="joinGroup"><h2>초대 코드로 들어가기</h2>${field('초대 코드 8자리', 'code', 'maxlength="8" autocomplete="off" autocapitalize="characters"')}${field('부서에서 쓸 이름', 'displayName', 'maxlength="20"', nickname)}<button class="primary-btn" type="submit">가입 요청</button></form>
+      <form class="account-panel" data-form="createGroup"><h2>선생님으로 부서 만들기</h2>${field('부서 이름', 'name', 'minlength="2" maxlength="30" placeholder="예: 새빛교회 중등부"')}<label class="field"><span>대상</span><select class="input" name="dept">${DEPTS.map((d) => `<option>${d}</option>`).join('')}</select></label>${field('부서에서 쓸 이름', 'displayName', 'maxlength="20"', nickname)}<button class="primary-btn" type="submit">부서 만들기</button></form>
+    </div>`);
+}
+
+function prayerCard(p, g) {
+  return `<article class="note${p.answeredAt ? ' answered' : ''}"><p>${esc(p.body)}</p>${p.answeredAt ? `<p class="answer"><b>응답됐어요</b> ${esc(p.answer)}</p>` : ''}
+    <small>${esc(p.name)} · ${day(p.createdAt)}${p.visibility === 'teachers' ? ' · 선생님께만' : ''}</small>
+    <div class="group-actions">${button(p.prayed ? `함께 기도했어요 ${p.count}` : `기도할게요 ${p.count}`, 'pray', { id: p.id }, p.prayed ? 'outline-btn is-on' : 'outline-btn')}
+    ${p.mine && !p.answeredAt ? button('응답됐어요', 'answerPrayer', { id: p.id }) : ''}${p.mine || g.role === 'teacher' ? button('삭제', 'deletePrayer', { id: p.id }, 'text-btn') : ''}</div></article>`;
+}
+function memberRow(m, g) {
+  const teacher = g.role === 'teacher', actions = [];
+  if (teacher && !m.owner) {
+    if (m.status !== 'active') actions.push(button('승인', 'setMember', { uid: m.uid, change: 'approve' }, 'primary-btn'));
+    else if (g.owner) actions.push(m.role === 'teacher' ? button('학생으로', 'setMember', { uid: m.uid, change: 'student' }) : button('선생님으로', 'setMember', { uid: m.uid, change: 'teacher' }));
+    if (!m.me && (m.role !== 'teacher' || g.owner)) actions.push(button(m.status === 'active' ? '내보내기' : '거절', 'setMember', { uid: m.uid, change: 'remove', name: m.name }, 'text-btn'));
+  }
+  return `<li><span><b>${esc(m.name)}</b> <small>${m.status !== 'active' ? '승인 대기' : m.role === 'teacher' ? '선생님' : '학생'}</small></span><span class="group-actions">${actions.join('')}</span></li>`;
+}
+function drawGroup(g, help = false) {
+  state.group = g; state.meeting = null;
+  history.replaceState(null, '', '/group/?id=' + encodeURIComponent(g.id));
+  const teacher = g.role === 'teacher', live = g.meetings.find((m) => m.status !== 'closed');
+  const members = [...g.members].sort((a, b) => (a.status === 'active') - (b.status === 'active') || (b.role === 'teacher') - (a.role === 'teacher'));
+  show('group', `<div class="page-intro"><span class="overline">${esc(g.dept)}</span><h1>${esc(g.name)}</h1><p>우리가 함께 기도한 횟수 <strong>${g.prayedTotal}번</strong></p></div>
+    ${help ? helpBox() : ''}
+    ${live ? `<section class="account-panel live-card"><div><span class="overline">지금 열린 모임</span><h2>${esc(live.title)}</h2><p>참여 코드 <strong>${esc(live.code)}</strong></p></div><div class="group-actions">${teacher ? button('진행 화면 열기', 'openMeeting', { id: live.id }, 'primary-btn') : ''}<a class="outline-btn" href="/play/?code=${esc(live.code)}">참여하기</a></div></section>` : ''}
+    ${teacher ? `<section class="account-panel"><div class="section-head"><div><h2>모임 열기</h2><p>말씀과 나눔 질문을 고르면 퀴즈까지 준비됩니다.</p></div>${button('모임 준비하기', 'newMeeting', {}, 'primary-btn')}</div>
+      <p>학생 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${button('복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
+      ${g.teacherNotes ? '' : '<p class="group-alert">선생님이 두 명 이상이면 학생이 "선생님들께만" 글을 보낼 수 있습니다. 함께 섬기는 선생님을 초대해주세요.</p>'}</section>` : ''}
+    <div class="group-columns wide"><section><h2 class="group-heading">기도</h2>
+      <form class="account-panel" data-form="addPrayer"><label class="field"><span class="sr-only">기도제목</span><textarea class="input" name="body" rows="2" minlength="2" maxlength="500" required placeholder="함께 기도할 제목을 적어주세요."></textarea></label>
+        <div class="group-actions"><select class="input" name="visibility" aria-label="공개 범위"><option value="group">부서 모두에게</option>${g.teacherNotes ? '<option value="teachers">선생님들께만</option>' : ''}</select><button class="primary-btn" type="submit">나누기</button></div></form>
+      ${g.prayers.map((p) => prayerCard(p, g)).join('') || '<p class="empty-state">첫 기도제목을 나눠보세요.</p>'}</section>
+    <section><h2 class="group-heading">지난 모임</h2>${g.meetings.filter((m) => m.status === 'closed').map((m) => `<details class="account-panel"><summary><b>${esc(m.title)}</b> <small>${day(m.createdAt)} · ${esc(m.passage)}</small></summary><p>${esc(m.question)}</p>${noteCards(m.notes, teacher ? m.id : '')}</details>`).join('') || '<p class="empty-state">아직 마친 모임이 없습니다.</p>'}
+      <h2 class="group-heading">함께하는 사람 ${g.members.filter((m) => m.status === 'active').length}명</h2><ul class="account-panel member-list">${members.map((m) => memberRow(m, g)).join('')}</ul>
+      ${g.owner ? button('부서 삭제', 'deleteGroup', {}, 'danger-btn') : button('부서 나가기', 'leaveGroup', {}, 'danger-btn')}</section></div>`);
+}
+function newMeeting() {
+  const p = PRESETS[0];
+  show('new', `<form class="account-panel" data-form="createMeeting"><h1>모임 준비하기</h1>
+    <div class="choice-row" role="group" aria-label="추천 주제">${PRESETS.map((x, i) => button(esc(x.title), 'preset', { index: i })).join('')}</div>
+    ${field('모임 제목', 'title', 'minlength="2" maxlength="40"', p.title)}${field('말씀', 'passage', 'minlength="2" maxlength="60"', p.passage)}
+    <label class="field"><span>나눔 질문</span><textarea class="input" name="question" rows="3" minlength="5" maxlength="200" required>${esc(p.question)}</textarea></label>
+    <div class="group-columns"><label class="field"><span>퀴즈 문제 수</span><select class="input" name="count"><option>5</option><option selected>10</option><option>15</option></select></label>
+    <label class="field"><span>난이도</span><select class="input" name="difficulty"><option value="쉬움">쉬움</option><option value="전체" selected>골고루</option><option value="보통">보통</option></select></label></div>
+    <div class="group-actions"><button class="primary-btn" type="submit">모임 열기</button>${button('취소', 'backToGroup')}</div>
+    <p class="helper-note">이미 열린 모임이 있으면 마치고 새로 엽니다. 모임은 하루 동안 열어둘 수 있습니다.</p></form>`);
+}
+function meetingHtml(m) {
+  const q = m.quiz, step = (label, name, kind = 'primary-btn') => button(label, 'advance', { step: name }, kind);
+  const close = step('모임 마치기', 'close', 'outline-btn');
+  if (m.status === 'lobby') return `<div class="host-grid"><section class="account-panel center"><h2>휴대폰 카메라로 찍어주세요</h2>${state.qr ? `<img class="host-qr" src="${esc(state.qr.image)}" alt="모임 참여 QR코드">` : '<p class="host-qr"></p>'}<p>church-korea.web.app/play</p><strong class="host-code">${esc(m.code)}</strong></section>
+    <section class="account-panel"><h2>${q.board.length}명이 들어왔어요</h2><div class="name-cloud">${q.board.map((p) => `<span>${esc(p.name)}</span>`).join('')}</div><div class="group-actions">${step('퀴즈 시작', 'start')}${close}</div></section></div>`;
+  if (m.status === 'quiz') return `<div class="host-grid quiz"><section><div class="play-top"><span>${q.index + 1} / ${q.total}</span><strong>${q.answered} / ${q.board.length}명 답변</strong></div><h1 class="play-question">${esc(q.question.question)}</h1>
+    <div class="quiz-options">${q.question.options.map((o, i) => `<div class="quiz-option${q.solution?.answer === i ? ' correct' : ''}"><b>${optionLetter(i)}</b><span>${esc(o)}</span></div>`).join('')}</div>
+    ${q.solution ? `<div class="account-panel solution"><p>${esc(q.solution.explanation)}</p><small>${esc(q.solution.reference)}</small></div>` : ''}
+    <div class="group-actions">${q.revealed ? step(q.index + 1 >= q.total ? '결과와 말씀 나눔으로' : '다음 문제', 'next') : step('정답 보기', 'reveal')}${step('나눔으로 건너뛰기', 'share', 'text-btn')}</div></section>
+    <section class="account-panel"><h2>순위</h2><div class="board">${boardRows(q.board.slice(0, 8))}</div></section></div>`;
+  const shared = m.notes.filter((n) => n.visibility === 'group'), hidden = m.notes.length - shared.length;
+  return `<section class="account-panel word-card center"><span class="overline">오늘의 말씀</span><h1>${esc(m.passage)}</h1><p>${esc(m.question)}</p></section>
+    <div class="host-grid"><section><h2 class="group-heading">우리의 나눔</h2>${noteCards(shared, m.id)}${hidden ? `<p class="group-alert">선생님께만 보낸 글이 ${hidden}개 있습니다. 화면을 함께 보는 중일 수 있어 여기에는 표시하지 않습니다. 모임을 마친 뒤 부서 화면의 지난 모임에서 확인해주세요.</p>` : ''}</section>
+    ${q ? `<section class="account-panel"><h2>퀴즈 결과</h2><div class="board">${boardRows(q.board.slice(0, 8))}</div></section>` : ''}</div>
+    <div class="group-actions">${m.status === 'closed' ? button('부서로 돌아가기', 'backToGroup', {}, 'primary-btn') : close}</div>`;
+}
+function drawMeeting(m) {
+  state.meeting = m;
+  if (state.screen !== 'meeting') show('meeting', '<div id="host"></div>');
+  const html = `<div class="page-intro"><span class="overline">${esc(m.groupName)}</span><h1>${esc(m.title)}</h1></div>${meetingHtml(m)}`;
+  if (html !== state.drawn) { state.drawn = html; document.getElementById('host').innerHTML = html; }
+}
+async function pollMeeting() {
+  clearTimeout(state.timer);
+  const id = state.meeting?.id;
+  if (!id || state.screen !== 'meeting' || state.meeting.status === 'closed') return;
+  if (!state.busy && !document.hidden) {
+    try {
+      const m = await api('meeting', { meetingId: id });
+      if (state.screen !== 'meeting' || state.meeting?.id !== id) return;
+      if (!state.busy) drawMeeting(m);
+    } catch (error) { console.warn('[group]', error.code); }
+  }
+  clearTimeout(state.timer);
+  state.timer = setTimeout(pollMeeting, 2500);
+}
+async function openMeeting(m) {
+  state.qr = null;
+  drawMeeting(m);
+  if (m.status === 'lobby') { state.qr = await api('meetingQr', { meetingId: m.id }); if (state.meeting?.id === m.id) drawMeeting(state.meeting); }
+  pollMeeting();
+}
+const openGroup = async (id, help) => drawGroup(await api('group', { groupId: id }), help);
+
+async function run(control, work) {
+  if (state.busy) return;
+  state.busy = true;
+  if (control) control.disabled = true;
+  try { await work(); }
+  catch (error) { toast(String(error.message || '다시 시도해주세요.')); }
+  finally { state.busy = false; if (control?.isConnected) control.disabled = false; if (state.screen === 'meeting') pollMeeting(); }
+}
+const actions = {
+  open: (d) => openGroup(d.id),
+  backToGroup: () => openGroup(state.group?.id || state.meeting?.groupId),
+  newMeeting: () => newMeeting(),
+  preset: (d) => { const form = app.querySelector('form'), p = PRESETS[Number(d.index)]; for (const key of ['title', 'passage', 'question']) form.elements[key].value = p[key]; },
+  openMeeting: async (d) => openMeeting(await api('meeting', { meetingId: d.id })),
+  advance: async (d) => {
+    if (d.step === 'close' && !confirm('모임을 마칠까요? 참가자의 별명과 퀴즈 답은 지워지고 나눔만 남습니다.')) return;
+    if (d.step === 'share' && !confirm('남은 퀴즈를 건너뛰고 말씀 나눔으로 갈까요?')) return;
+    drawMeeting(await api('advance', { meetingId: state.meeting.id, step: d.step, index: state.meeting.quiz?.index }));
+  },
+  deleteNote: async (d) => {
+    if (!confirm('이 나눔을 삭제할까요?')) return;
+    await api('deleteNote', { meetingId: d.meeting, noteId: d.note });
+    if (state.screen === 'meeting') drawMeeting(await api('meeting', { meetingId: d.meeting })); else await openGroup(state.group.id);
+  },
+  setMember: async (d) => {
+    if (d.change === 'remove' && !confirm(`${d.name}님을 내보낼까요? 남긴 기도제목도 지워집니다.`)) return;
+    drawGroup(await api('setMember', { groupId: state.group.id, uid: d.uid, change: d.change }));
+  },
+  pray: async (d) => drawGroup(await api('pray', { groupId: state.group.id, prayerId: d.id })),
+  answerPrayer: async (d) => { const body = prompt('어떻게 응답되었나요?'); if (body) drawGroup(await api('answerPrayer', { groupId: state.group.id, prayerId: d.id, body })); },
+  deletePrayer: async (d) => { if (confirm('이 기도제목을 삭제할까요?')) drawGroup(await api('deletePrayer', { groupId: state.group.id, prayerId: d.id })); },
+  leaveGroup: async () => { if (confirm('부서에서 나갈까요? 내가 남긴 기도제목도 지워집니다.')) { await api('leaveGroup', { groupId: state.group.id }); await home(); } },
+  deleteGroup: async () => {
+    const typed = prompt(`부서의 모든 기도와 나눔이 영구 삭제됩니다. 계속하려면 부서 이름 "${state.group.name}"을 입력해주세요.`);
+    if (typed) { await api('deleteGroup', { groupId: state.group.id, confirm: typed }); await home(); toast('부서를 삭제했습니다.'); }
+  },
+  copy: async (d) => { await navigator.clipboard.writeText(d.text); toast('복사했습니다.'); }
+};
+const forms = {
+  joinGroup: async (v) => { await api('joinGroup', v); await home(); toast('가입을 요청했습니다. 선생님이 승인하면 들어갈 수 있어요.'); },
+  createGroup: async (v) => openGroup((await api('createGroup', v)).id),
+  addPrayer: async (v) => { const r = await api('addPrayer', { groupId: state.group.id, ...v }); drawGroup(r.group, r.help); },
+  createMeeting: async ({ count, difficulty, ...v }) => openMeeting(await api('createMeeting', { groupId: state.group.id, ...v,
+    quiz: { count: Number(count), difficulty, audience: state.group.dept === '청년부' ? '일반' : '청소년' } }))
+};
+app.addEventListener('click', (event) => {
+  const control = event.target.closest('[data-do]');
+  if (control) run(control, () => actions[control.dataset.do](control.dataset));
+});
+app.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.target;
+  run(form.querySelector('[type=submit]'), () => forms[form.dataset.form](Object.fromEntries(new FormData(form))));
+});
+back.addEventListener('click', () => run(null, home));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.screen === 'meeting') pollMeeting(); });
+onAuthStateChanged(auth, async (user) => {
+  if (!user) { loginScreen(); return; }
+  const id = new URL(location.href).searchParams.get('id');
+  try { if (id) await openGroup(id); else await home(); }
+  catch (error) {
+    if (id) { try { await home(); toast(error.message); return; } catch {} }
+    if (error.code === 'functions/failed-precondition') loginScreen();
+    else show('error', `<section class="account-panel center"><h1>불러오지 못했습니다</h1><p>${esc(error.message)}</p><a class="primary-btn" href="/group/">다시 시도</a></section>`);
+  }
+});

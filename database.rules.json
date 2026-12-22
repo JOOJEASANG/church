@@ -39,7 +39,7 @@
       ],
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).exists())",
-        ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.uid === $uid && ((!data.exists() && newData.exists() && newData.child('displayName').isString() && newData.child('phone').isString() && newData.child('role').isString() && (!newData.child('status').exists() || newData.child('status').val() === 'pending') && (!newData.child('memberType').exists() || newData.child('memberType').val() === 'member')) || (data.exists() && newData.exists() && newData.child('status').val() === data.child('status').val() && newData.child('memberType').val() === data.child('memberType').val()) || (data.exists() && !newData.exists()))))",
+        ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.uid === $uid && ((!data.exists() && newData.exists() && newData.child('displayName').isString() && newData.child('phone').isString() && newData.child('role').isString() && (!newData.child('status').exists() || newData.child('status').val() === 'pending') && (!newData.child('memberType').exists() || newData.child('memberType').val() === 'member')) || (data.exists() && newData.exists() && newData.child('status').val() === data.child('status').val() && newData.child('memberType').val() === data.child('memberType').val()))))",
         "email": {
           ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 254)"
         },
@@ -530,6 +530,49 @@
     "communityModerationLog": {
       ".read": false,
       ".write": false
+    },
+    "youthGroups": {
+      ".read": false,
+      ".write": false
+    },
+    "youthGroupCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "youthUserGroups": {
+      ".read": false,
+      ".write": false
+    },
+    "youthMeetings": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "groupId"
+      ]
+    },
+    "youthMeetingCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "youthNotes": {
+      ".read": false,
+      ".write": false
+    },
+    "youthGuests": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "meetingId"
+      ]
+    },
+    "youthPrayers": {
+      ".read": false,
+      ".write": false,
+      "$groupId": {
+        ".indexOn": [
+          "createdAt"
+        ]
+      }
     }
   }
 }

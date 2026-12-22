@@ -1,20 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="크리스천 커뮤니티 앱 아이콘: 십자가와 펼쳐진 성경">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#08766F"/><stop offset="56%" stop-color="#07584F"/><stop offset="100%" stop-color="#062F2C"/></linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFF0AE"/><stop offset="55%" stop-color="#F5C85B"/><stop offset="100%" stop-color="#C98C27"/></linearGradient>
-    <linearGradient id="page" x1="0" y1="0" x2="0.2" y2="1"><stop offset="0%" stop-color="#FFFEF4"/><stop offset="100%" stop-color="#E9E1C6"/></linearGradient>
-    <radialGradient id="glow"><stop offset="0%" stop-color="#E4BF63" stop-opacity=".31"/><stop offset="100%" stop-color="#E4BF63" stop-opacity="0"/></radialGradient>
-    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#086E63"/><stop offset="100%" stop-color="#7EC26A"/></linearGradient>
-  </defs>
-  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="255" cy="245" r="186" fill="url(#glow)"/>
-  <path d="M123 279C112 195 162 124 236 111c83-16 163 51 154 166" fill="none" stroke="url(#gold)" stroke-width="16" stroke-linecap="round"/>
-  <path d="M256 64v26M198 83l16 19M314 83l-16 19" stroke="#FFF1BE" stroke-width="14" stroke-linecap="round"/>
-  <path d="M242 155h28c5 0 9 4 9 9v48h42c6 0 10 4 10 10v24c0 6-4 10-10 10h-42v65l-23 27-23-27v-65h-43c-6 0-10-4-10-10v-24c0-6 4-10 10-10h43v-48c0-5 4-9 9-9Z" fill="#FFF9E6" stroke="#F7D784" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M88 349c44-13 111-30 168 14 62-44 121-27 168-14l34 56c-88-15-135-1-202 43-70-44-126-57-201-43Z" fill="#C59838"/>
-  <path d="M94 326c64-17 110-13 162 29v79c-53-37-108-52-196-39Z" fill="url(#page)"/>
-  <path d="M418 326c-64-17-110-13-162 29v79c53-37 108-52 196-39Z" fill="url(#page)"/>
-  <path d="M104 341c62-13 107-6 146 23M408 341c-62-13-107-6-146 23" fill="none" stroke="#B5A27C" stroke-opacity=".65" stroke-width="4"/>
-  <path d="M65 397c78-18 136-3 191 38 61-41 118-56 191-38" fill="none" stroke="url(#gold)" stroke-width="11" stroke-linecap="round"/>
-  <path d="M0 435c85-23 143 14 235 49 72 27 174-8 277-69v97H0Z" fill="url(#wave)" fill-opacity=".7"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="크리스천 커뮤니티: 네 사람의 말풍선이 모여 드러난 십자가">
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="#0B6B50"/>
+  <path fill="#fff" d="M174 84h62v98H94v-18a80 80 0 0 1 80-80Z"/>
+  <path fill="#FFD04A" d="M276 84h62a80 80 0 0 1 80 80v18H276Z"/>
+  <path fill="#fff" d="M94 222h142v166h-26l-70 55c-8 6-18 1-18-9v-61a80 80 0 0 1-28-61Z"/>
+  <path fill="#fff" d="M276 222h142v86a80 80 0 0 1-80 80h-62Z"/>
 </svg>
