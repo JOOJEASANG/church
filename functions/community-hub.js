@@ -3,7 +3,9 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getDatabase } = require('firebase-admin/database');
 const { getAuth } = require('firebase-admin/auth');
 
-const KINDS = new Set(['기도', '감사', '도움', '질문']);
+// 누구나 읽는 게시판. 여기 없는 종류는 모두 회원 전용으로 다룹니다.
+const OPEN_KINDS = new Set(['자유', '찬양', '자료']);
+const KINDS = new Set([...OPEN_KINDS, '기도', '감사', '도움', '질문']);
 const REASONS = new Set(['스팸·광고', '부적절한 표현', '개인정보 노출', '기타']);
 const MAX_RESULTS = 40;
 const MODERATION_QUEUE_LIMIT = 80;
@@ -54,10 +56,31 @@ async function quota(uid, action, limit = PER_DAY[action]) {
   if (!q.committed) bad('오늘의 이용 횟수를 초과했습니다. 내일 다시 이용해주세요.', 'resource-exhausted');
 }
 function postView(id, p, uid, moderator = false) {
-  return {id, kind:p.kind, title:p.title, body:p.body, nickname:p.nickname || '이웃',
+  return {id, kind:p.kind, open:OPEN_KINDS.has(p.kind), title:p.title, body:p.body, nickname:p.nickname || '이웃',
     createdAt:Number(p.createdAt)||0, updatedAt:Number(p.updatedAt)||0,
     mine:p.authorUid === uid, reactions:Number(p.reactions)||0, comments:Number(p.comments)||0,
     reported:Boolean(p.hidden) && (p.authorUid===uid || moderator) };
+}
+// 공개 글에만 openAt이 있어, 회원 글이 많아도 공개 글 목록이 밀려나지 않습니다.
+async function openRows() {
+  const snap = await getDatabase().ref('communityPosts').orderByChild('openAt').startAt(1).limitToLast(MAX_RESULTS).get();
+  const rows = [];
+  snap.forEach(c => { if (OPEN_KINDS.has(c.val()?.kind)) rows.push([c.key, c.val()]); });
+  return rows;
+}
+async function commentRows(id, uid) {
+  const snap = await getDatabase().ref('communityComments/' + id).orderByChild('createdAt').limitToLast(35).get();
+  const rows = [];
+  snap.forEach(c => { const v = c.val() || {}; rows.push({id:c.key, body:v.body, nickname:v.nickname || '이웃', createdAt:v.createdAt || 0, mine:Boolean(uid) && v.authorUid === uid}); });
+  return rows.sort((a, b) => a.createdAt - b.createdAt);
+}
+// 로그인하지 않은 방문자는 공개 게시판의 숨기지 않은 글만 읽을 수 있습니다.
+async function guest(action, d) {
+  if (action === 'list')
+    return {items:(await openRows()).filter(([, p]) => !p.hidden).map(([id, p]) => postView(id, p, null)).sort((a, b) => b.createdAt - a.createdAt)};
+  const id = validId(d.id), p = (await getDatabase().ref('communityPosts/' + id).get()).val();
+  if (!p || p.hidden || !OPEN_KINDS.has(p.kind)) bad('삭제되었거나 회원만 볼 수 있는 글입니다. 로그인 후 확인해주세요.', 'unauthenticated');
+  return action === 'post' ? {item:postView(id, p, null)} : {items:await commentRows(id, null)};
 }
 async function readPost(id, m) {
   const snap = await getDatabase().ref('communityPosts/' + id).get();
@@ -68,6 +91,7 @@ async function readPost(id, m) {
 }
 async function callable(request) {
   const d=obj(request.data), action=trim(d.action,32), db=getDatabase();
+  if(!request.auth?.uid && ['list','post','comments'].includes(action)) return guest(action, d);
   const m=await member(request, action==='profile');
   switch(action) {
     case 'profile': return {nickname:m.nickname, moderator:m.isModerator, status:m.status};
@@ -80,11 +104,18 @@ async function callable(request) {
       return {nickname};
     }
     case 'list': {
-      const snap=await db.ref('communityPosts').orderByChild('createdAt').limitToLast(MAX_RESULTS).get();
-      const rows=[];
-      snap.forEach(c=>{const p=c.val();if(p && (!p.hidden || m.isModerator || p.authorUid===m.uid))rows.push(postView(c.key,p,m.uid,m.isModerator));});
+      const [snap,open]=await Promise.all([
+        db.ref('communityPosts').orderByChild('createdAt').limitToLast(MAX_RESULTS).get(), openRows()]);
+      const found=new Map(open);
+      snap.forEach(c=>{found.set(c.key,c.val());});
+      const rows=[...found].filter(([,p])=>p && (!p.hidden || m.isModerator || p.authorUid===m.uid))
+        .map(([id,p])=>postView(id,p,m.uid,m.isModerator));
       rows.sort((a,b)=>b.createdAt-a.createdAt);
       return {items:rows};
+    }
+    case 'post': {
+      const id=validId(d.id);
+      return {item:postView(id,await readPost(id,m),m.uid,m.isModerator)};
     }
     case 'create': {
       const kind=trim(d.kind,12), title=trim(d.title,100), body=trim(d.body,1600);
@@ -94,7 +125,8 @@ async function callable(request) {
       if(personalContact(title+' '+body))bad('전화번호나 이메일은 공개 게시물에 작성하지 말아주세요.');
       await quota(m.uid,'create');
       const ref=db.ref('communityPosts').push(), now=Date.now();
-      await ref.set({kind,title,body,nickname:m.nickname,authorUid:m.uid,createdAt:now,updatedAt:now,reactions:0,comments:0,hidden:false});
+      await ref.set({kind,title,body,nickname:m.nickname,authorUid:m.uid,createdAt:now,updatedAt:now,reactions:0,comments:0,hidden:false,
+        ...(OPEN_KINDS.has(kind)?{openAt:now}:{})});
       return {id:ref.key};
     }
     case 'delete': {
@@ -120,11 +152,7 @@ async function callable(request) {
     case 'comments': {
       const id=validId(d.id);
       await readPost(id,m);
-      const snap=await db.ref('communityComments/'+id).orderByChild('createdAt').limitToLast(35).get();
-      const comments=[];
-      snap.forEach(c=>{const v=c.val()||{};comments.push({id:c.key,body:v.body,nickname:v.nickname||'이웃',createdAt:v.createdAt||0,mine:v.authorUid===m.uid});});
-      comments.sort((a,b)=>a.createdAt-b.createdAt);
-      return {items:comments};
+      return {items:await commentRows(id,m.uid)};
     }
     case 'comment': {
       const id=validId(d.id), p=await readPost(id,m), body=trim(d.body,400);

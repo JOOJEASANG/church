@@ -14,34 +14,41 @@ const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],loading:
 let groupLogin=new URL(location.href).searchParams.get('login')==='1';
 const $=(s,p=document)=>p.querySelector(s),$$=(s,p=document)=>[...p.querySelectorAll(s)];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=2#'+n+'"/></svg>';
+const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=3#'+n+'"/></svg>';
 const ib=(n,label)=>uiIcon(n)+'<span class="ib-label">'+label+'</span>';
 const cleanError=e=>authMessage(e)||String(e?.message||'요청을 처리하지 못했습니다.').replace(/^FirebaseError:\s*/i,'').replace(/^functions\/[\w-]+:\s*/i,'');
 async function api(action,payload={}){const r=await callHub({action,...payload});return r.data||{};}
+const OPEN_KINDS=['자유','찬양','자료'],MEMBER_KINDS=['기도','감사','도움','질문'];
+const kindNames={자유:'자유 이야기',찬양:'찬양 나눔',자료:'모임 자료',기도:'기도 부탁',감사:'감사 나눔',도움:'서로 도움',질문:'신앙 질문'};
+// 공유 링크(/?post=…)로 들어온 글. 로그인이 필요하면 로그인한 뒤에 엽니다.
+let linkedPost=new URL(location.href).searchParams.get('post');
+function postUrl(id){const u=new URL(location.href);if(id)u.searchParams.set('post',id);else u.searchParams.delete('post');history.replaceState(null,'',u);}
+const linkify=text=>esc(text).replace(/https?:\/\/[^\s<]+?(?=(?:&(?:quot|gt|lt|#39);|[.,!?)\]])*(?:\s|$))/g,u=>'<a href="'+u+'" target="_blank" rel="nofollow ugc noopener noreferrer">'+u+'</a>');
 const labels={기도:'함께 기도해요',감사:'함께 감사해요',도움:'도움이 됐어요',질문:'공감해요'};
 function notice(message){const root=$('#toastRoot');root.textContent='';const box=document.createElement('div');box.className='toast';box.textContent=message;root.append(box);clearTimeout(notice.timer);notice.timer=setTimeout(()=>box.remove(),3500);}
 let dialogReturnFocus=null;
-function closeDialog(){$('#dialogRoot').innerHTML='';document.body.style.overflow='';dialogReturnFocus?.focus?.();dialogReturnFocus=null;}
+function closeDialog(){if(state.postId){state.postId=null;postUrl(null);}$('#dialogRoot').innerHTML='';document.body.style.overflow='';dialogReturnFocus?.focus?.();dialogReturnFocus=null;}
 function dialog(html){if(!$('#dialogRoot').firstElementChild)dialogReturnFocus=document.activeElement;$('#dialogRoot').innerHTML='<div class="dialog-backdrop" id="dialogBackdrop"><section class="dialog" role="dialog" aria-modal="true" aria-label="크리스천 커뮤니티 대화상자"><button class="dialog-close" type="button" aria-label="닫기" data-action="close">×</button>'+html+'</section></div>';document.body.style.overflow='hidden';requestAnimationFrame(()=>$('#dialogRoot .dialog-close')?.focus());}
-function requireUser(){if(state.user&&state.profile)return true;authDialog();notice('로그인 후 이용할 수 있습니다.');return false;}
+function requireUser(){if(state.user&&state.profile)return true;if(state.postId)linkedPost=state.postId;authDialog();notice('로그인 후 이용할 수 있습니다.');return false;}
 function setTheme(value){if(!['light','dark','system'].includes(value))value='light';document.documentElement.dataset.theme=value;try{localStorage.setItem('theme',value);}catch{}const picker=$('#themeChoice');if(picker)picker.value=value;}
 function navigate(tab){if(!['home','community','play','me'].includes(tab))tab='home';state.tab=tab;$$('.tab-panel').forEach(p=>{const active=p.dataset.page===tab;p.classList.toggle('active',active);p.hidden=!active;});$$('.nav-btn').forEach(b=>{const active=b.dataset.nav===tab;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);window.scrollTo(0,0);if(tab==='community')renderFeed();if(tab==='me')renderProfile();}
 function age(date){const s=(Date.now()-Number(date||0))/1000;if(s<60)return '방금';if(s<3600)return Math.max(1,Math.floor(s/60))+'분 전';if(s<86400)return Math.floor(s/3600)+'시간 전';return new Date(date).toLocaleDateString('ko-KR');}
-const kindStyle={기도:['pray','coral'],감사:['heart','sun'],도움:['help','mint'],질문:['question','sky']};
+const kindStyle={자유:['talk','sky'],찬양:['music','coral'],자료:['folder','sun'],기도:['pray','coral'],감사:['heart','sun'],도움:['help','mint'],질문:['question','sky']};
 function card(p){const [icon,color]=kindStyle[p.kind]||['talk','mint'];return '<button type="button" class="post-card" data-open-post="'+esc(p.id)+'"><span class="post-mark t-'+color+'">'+uiIcon(icon)+'</span><span class="post-main"><span class="post-top"><span class="post-kind">'+esc(p.kind)+'</span><span>'+esc(p.nickname)+'</span><span class="post-date">'+esc(age(p.createdAt))+'</span></span><h3>'+esc(p.title)+'</h3><p>'+esc(p.body)+'</p><span class="post-bottom"><span>'+uiIcon('heart')+'<span class="sr-only">공감 </span>'+Number(p.reactions||0)+'</span><span>'+uiIcon('talk')+'<span class="sr-only">댓글 </span>'+Number(p.comments||0)+'</span></span></span></button>';}
-function renderSide(){const box=$('#sideAccount');if(!box)return;box.hidden=false;box.innerHTML=state.user&&state.profile?'<div class="side-me"><span class="avatar" aria-hidden="true">'+esc([...state.profile.nickname][0]||'')+'</span><div><b>'+esc(state.profile.nickname)+'</b><small>오늘도 반가워요</small></div></div><button class="primary-btn" type="button" data-action="newPost">글쓰기</button>':'<h2>함께 이야기해요</h2><p>가입하면 글을 읽고, 댓글과 기도로 함께할 수 있어요.</p><button class="primary-btn" type="button" data-action="auth">로그인 · 가입</button>';}
+function renderSide(){const box=$('#sideAccount');if(!box)return;box.hidden=false;box.innerHTML=state.user&&state.profile?'<div class="side-me"><span class="avatar" aria-hidden="true">'+esc([...state.profile.nickname][0]||'')+'</span><div><b>'+esc(state.profile.nickname)+'</b><small>오늘도 반가워요</small></div></div><button class="primary-btn" type="button" data-action="newPost">글쓰기</button>':'<h2>함께 이야기해요</h2><p>가입하면 글과 댓글을 쓰고, 회원끼리 나누는 이야기도 볼 수 있어요.</p><button class="primary-btn" type="button" data-action="auth">로그인 · 가입</button>';}
 function renderFeed(){
   $$('.filter').forEach(b=>b.classList.toggle('active',b.dataset.filter===state.filter));
   const items=state.posts.filter(p=>state.filter==='전체'||p.kind===state.filter);
-  $('#communityFeed').innerHTML=state.user?(items.length?items.map(card).join(''):'<div class="empty-state">아직 해당 주제의 나눔이 없습니다. 첫 이야기를 들려주세요.</div>'):'<div class="empty-state">회원으로 로그인하면 다른 성도들의 글을 읽고 함께 참여할 수 있습니다.</div>';
-  $('#homeFeed').innerHTML=state.user?(state.posts.length?state.posts.slice(0,8).map(card).join(''):'<div class="empty-state">첫 번째 나눔을 기다리고 있습니다.</div>'):'<div class="empty-state">로그인하면 새 나눔을 확인할 수 있습니다.</div>';
+  const locked=!state.profile&&MEMBER_KINDS.includes(state.filter);
+  $('#communityFeed').innerHTML=!state.loaded?'<div class="empty-state">글을 불러오는 중입니다.</div>':locked?'<div class="empty-state"><p>'+esc(kindNames[state.filter])+' 글은 회원만 볼 수 있어요.</p><button class="primary-btn" type="button" data-action="auth">로그인 · 가입</button></div>':items.length?items.map(card).join(''):'<div class="empty-state">아직 글이 없습니다. 첫 이야기를 들려주세요.</div>';
+  $('#homeFeed').innerHTML=!state.loaded?'<div class="empty-state">글을 불러오는 중입니다.</div>':state.posts.length?state.posts.slice(0,8).map(card).join(''):'<div class="empty-state">첫 번째 이야기를 기다리고 있습니다.</div>';
 }
-async function refresh(){const uid=state.user?.uid;if(!uid||!state.profile){state.posts=[];renderFeed();return;}try{const r=await api('list');if(auth.currentUser?.uid!==uid)return;state.posts=r.items||[];renderFeed();}catch(e){if(auth.currentUser?.uid===uid)notice(cleanError(e));}}
+async function refresh(){const uid=state.user?.uid;if(uid&&!state.profile){state.posts=[];state.loaded=true;renderFeed();return;}try{const r=await api('list');if(auth.currentUser?.uid!==uid)return;state.posts=r.items||[];state.loaded=true;renderFeed();}catch(e){if(auth.currentUser?.uid===uid){state.loaded=true;renderFeed();notice(cleanError(e));}}}
 function renderProfile(){const box=$('#accountPanel');const actions=$('#accountActions');if(!state.user||!state.profile){box.innerHTML='<div class="empty-state">로그인하면 내 닉네임과 활동을 관리할 수 있습니다.</div>';actions.innerHTML='<button class="primary-btn" type="button" data-action="auth">로그인 · 가입하기</button>';return;}
 box.innerHTML='<h2>'+esc(state.profile.nickname)+'</h2><p>공용 나눔에서는 닉네임만 표시됩니다. 이메일 주소는 다른 사용자에게 공개하지 않습니다.</p><div class="field-row"><input id="nicknameInput" class="input" aria-label="수정할 닉네임" maxlength="20" value="'+esc(state.profile.nickname)+'"><button class="primary-btn" data-action="saveNickname" type="button">변경</button></div><p class="helper-note">실명·전화번호·교회명 공개는 필수가 아닙니다.</p>';
 actions.innerHTML=(state.profile.moderator?'<a class="outline-btn ib" href="/manage/" title="운영 관리">'+ib('shield','운영 관리')+'</a>':'')+'<button class="outline-btn ib" type="button" data-action="logout" title="로그아웃">'+ib('logout','로그아웃')+'</button><button class="danger-btn" type="button" data-action="deleteAccount">회원 탈퇴</button>';
 }
-function updateAuthState(){const manage=$('#manageLink');if(manage)manage.hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';const authBtn=$('#authAction'),authLabel=state.user&&state.profile?'내 정보':'로그인 · 가입';(authBtn.querySelector('.ib-label')||authBtn).textContent=authLabel;authBtn.title=authLabel;authBtn.querySelector('use')?.setAttribute('href','/icons/ui.svg?v=2#'+(state.user&&state.profile?'user':'login'));renderProfile();renderSide();renderFeed();}
+function updateAuthState(){const manage=$('#manageLink');if(manage)manage.hidden=!state.profile?.moderator;$('#signedInBadge').hidden=!state.user||!state.profile;$('#signedInBadge').textContent=state.profile?.nickname||'';const authBtn=$('#authAction'),authLabel=state.user&&state.profile?'내 정보':'로그인 · 가입';(authBtn.querySelector('.ib-label')||authBtn).textContent=authLabel;authBtn.title=authLabel;authBtn.querySelector('use')?.setAttribute('href','/icons/ui.svg?v=3#'+(state.user&&state.profile?'user':'login'));renderProfile();renderSide();renderFeed();}
 function authDialog(mode='login'){
   const login=mode==='login';
   dialog('<h2>크리스천 커뮤니티</h2><p>어느 교회에 다니든 함께할 수 있어요. 교회 직분·전화번호는 필요하지 않습니다.</p>'+
@@ -88,12 +95,12 @@ async function googleSignIn(){
 }
 async function initializeUser(user,skipRefresh=false){
   state.user=user;
-  if(!user){state.profile=null;updateAuthState();return;}
+  if(!user){state.profile=null;state.posts=[];state.loaded=false;updateAuthState();await refresh();await openLinked();return;}
   try{
     const profile=await api('profile',{agreed:sessionStorage.getItem('cc-consented')==='1'});
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=profile;
-    updateAuthState();afterLogin();if(!skipRefresh)await refresh();
+    updateAuthState();if(!linkedPost)afterLogin();else markLogin(false);if(!skipRefresh)await refresh();await openLinked();
   }catch(e){
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=null;updateAuthState();
@@ -102,30 +109,49 @@ async function initializeUser(user,skipRefresh=false){
   }
 }
 function consentDialog(){dialog('<h2>계속 이용하기</h2><p>크리스천 커뮤니티는 교회 승인 없이 참여할 수 있습니다. 이용 안내와 개인정보 처리 내용을 확인해주세요.</p><label class="checkbox-line"><input type="checkbox" id="lateConsent"><span><a href="/community-policy.html" target="_blank" rel="noopener" style="text-decoration:underline">이용 안내 및 개인정보 처리 안내</a>에 동의하며, 만 14세 이상입니다.</span></label><div class="inline" style="margin-top:17px"><button class="primary-btn" type="button" data-action="consentConfirm">동의하고 시작</button><button class="outline-btn" type="button" data-action="logout">취소하고 로그아웃</button></div>');}
-function compose(kind='기도'){
+function composeScope(){
+  const open=OPEN_KINDS.includes($('#postKind').value);
+  $('#composeScope').textContent=open?'로그인하지 않은 사람도 이 글과 댓글을 읽을 수 있어요. 실제 연락처, 주소, 다른 사람의 사진과 개인정보는 쓰지 마세요.':'로그인한 회원만 이 글을 읽을 수 있어요. 실제 연락처, 주소, 다른 사람의 개인정보는 쓰지 마세요.';
+  $('#composeCheck').textContent=open?'이 글과 닉네임이 누구에게나 공개되는 것을 확인했습니다.':'이 글과 닉네임이 다른 회원에게 공개되는 것을 확인했습니다.';
+  $('#composeForm [name=publicCheck]').checked=false;
+  $('#composeForm [name=body]').placeholder={찬양:'찬양 제목과 좋았던 이유를 적어주세요. 가사 전체나 악보 대신 링크를 남겨주세요.',자료:'어떤 모임에서 어떻게 썼는지 적어주세요. 직접 만들었거나 나눠도 되는 자료만 올려주세요.',자유:'나누고 싶은 이야기를 적어주세요.'}[$('#postKind').value]||'기도 제목, 감사한 일, 도움이 필요한 내용이나 질문을 적어주세요.';
+}
+function compose(kind='자유'){
   if(!requireUser())return;
-  dialog('<h2>나눔 작성하기</h2><p>이 글은 크리스천 커뮤니티의 로그인 회원에게 공개됩니다. 실제 연락처, 주소, 타인의 사진과 개인정보는 작성하지 마세요.</p>'+
-    '<form class="dialog-form" id="composeForm"><label class="field"><span>나눔 종류</span><select name="kind" id="postKind">'+['기도','감사','도움','질문'].map(k=>'<option value="'+k+'" '+(kind===k?'selected':'')+'>'+k+'</option>').join('')+'</select></label>'+
+  dialog('<h2>글쓰기</h2><p id="composeScope"></p>'+
+    '<form class="dialog-form" id="composeForm"><label class="field"><span>게시판</span><select name="kind" id="postKind">'+[['누구나 읽는 게시판',OPEN_KINDS],['회원만 읽는 게시판',MEMBER_KINDS]].map(([name,kinds])=>'<optgroup label="'+name+'">'+kinds.map(k=>'<option value="'+k+'" '+(kind===k?'selected':'')+'>'+kindNames[k]+'</option>').join('')+'</optgroup>').join('')+'</select></label>'+
     '<label class="field"><span>제목</span><input class="input" name="title" maxlength="70" minlength="2" placeholder="어떤 이야기를 나누고 싶나요?" required></label>'+
-    '<label class="field"><span>내용 (10~1600자)</span><textarea name="body" minlength="10" maxlength="1600" required placeholder="기도 요청, 감사한 일, 도움이 필요한 내용 또는 질문을 적어주세요."></textarea></label>'+
-    '<label class="checkbox-line"><input type="checkbox" name="publicCheck" required><span>작성한 내용을 로그인한 다른 회원들이 읽고 답글을 달 수 있다는 것을 확인했습니다.</span></label>'+
-    '<button class="primary-btn" type="submit">나눔 등록하기</button></form>');
+    '<label class="field"><span>내용 (10~1600자)</span><textarea name="body" minlength="10" maxlength="1600" required></textarea></label>'+
+    '<label class="checkbox-line"><input type="checkbox" name="publicCheck" required><span id="composeCheck"></span></label>'+
+    '<button class="primary-btn" type="submit">등록하기</button></form>');
+  composeScope();$('#postKind').addEventListener('change',composeScope);
 }
 function renderComments(){
   const el=$('#commentsArea');if(!el)return;
   el.innerHTML=state.comments.length?state.comments.map(c=>'<div class="comment-item"><div class="meta"><b>'+esc(c.nickname)+'</b><span>'+esc(age(c.createdAt))+'</span>'+(c.mine?'<button type="button" class="text-btn ib" title="댓글 삭제" data-action="deleteComment" data-comment="'+esc(c.id)+'">'+ib('trash','삭제')+'</button>':'')+'</div><p>'+esc(c.body)+'</p></div>').join(''):'<p class="helper-note">아직 댓글이 없습니다. 첫 응원이나 경험을 남겨주세요.</p>';
 }
 async function openPost(id){
-  if(!requireUser())return;
-  const post=state.posts.find(p=>p.id===id);
+  const post=state.posts.find(p=>p.id===id)||(await api('post',{id})).item;
   if(!post)return;
-  state.postId=id;
-  dialog('<span class="post-kind">'+esc(post.kind)+(post.reported?' · 검토 중':'')+'</span><h2>'+esc(post.title)+'</h2><p class="helper-note">'+esc(post.nickname)+' · '+esc(age(post.createdAt))+'</p><p class="post-body-full">'+esc(post.body)+'</p>'+
+  const member=Boolean(state.profile);
+  state.postId=id;state.post=post;state.comments=[];postUrl(id);
+  dialog('<span class="post-kind">'+esc(post.kind)+(post.reported?' · 검토 중':'')+'</span><h2>'+esc(post.title)+'</h2><p class="helper-note">'+esc(post.nickname)+' · '+esc(age(post.createdAt))+'</p><p class="post-body-full">'+linkify(post.body)+'</p>'+
   '<div class="inline-actions"><button class="ib" type="button" data-action="react" title="'+esc(labels[post.kind]||'공감해요')+'">'+ib('heart',esc(labels[post.kind]||'공감해요'))+'<b>'+Number(post.reactions||0)+'</b></button>'+
+  (post.open?'<button class="ib" type="button" data-action="sharePost" title="공유하기">'+ib('share','공유하기')+'</button>':'')+
   (post.mine?'<button class="ib" type="button" data-action="deletePost" title="내 글 삭제">'+ib('trash','내 글 삭제')+'</button>':'<button class="ib" type="button" data-action="reportPost" title="신고하기">'+ib('flag','신고하기')+'</button>')+
   (state.profile?.moderator?'<button class="ib" type="button" data-action="moderatePost" title="'+(post.reported?'게시물 복구':'게시물 숨기기')+'">'+(post.reported?ib('eye','게시물 복구'):ib('eye-off','게시물 숨기기'))+'</button>':'')+'</div><hr style="border:0;border-top:1px solid var(--line)"><h3>댓글</h3><div id="commentsArea"><p>댓글을 불러오는 중입니다...</p></div>'+
-  '<form class="dialog-form" id="commentForm"><label class="field"><span>댓글 · 조언 · 기도와 격려</span><textarea name="body" maxlength="400" minlength="2" placeholder="연락처 대신 공개 댓글로 소통해주세요." required></textarea></label><button class="primary-btn" type="submit">댓글 남기기</button></form>');
+  (!member?'<button class="primary-btn" type="button" data-action="auth">로그인하고 댓글 쓰기</button>':'<form class="dialog-form" id="commentForm"><label class="field"><span>댓글'+(post.open?' (누구나 볼 수 있어요)':'')+'</span><textarea name="body" maxlength="400" minlength="2" placeholder="연락처 대신 공개 댓글로 소통해주세요." required></textarea></label><button class="primary-btn" type="submit">댓글 남기기</button></form>'));
   await refreshComments();
+}
+async function openLinked(){
+  if(!linkedPost)return;const id=linkedPost;
+  try{await openPost(id);linkedPost=null;}
+  catch(e){if(e.code==='functions/unauthenticated'){authDialog();notice('회원만 볼 수 있는 글입니다. 로그인하면 열어드릴게요.');}else{linkedPost=null;postUrl(null);notice(cleanError(e));}}
+}
+async function sharePost(){
+  const url=location.origin+'/?post='+encodeURIComponent(state.postId),title=state.post.title;
+  if(navigator.share){try{await navigator.share({title,url});}catch(e){if(e.name!=='AbortError')throw e;}return;}
+  await navigator.clipboard.writeText(url);notice('글 주소를 복사했습니다.');
 }
 async function refreshComments(){if(!state.postId)return;try{const r=await api('comments',{id:state.postId});state.comments=r.items||[];renderComments();}catch(e){notice(cleanError(e));}}
 async function reportDialog(){if(!state.postId)return;dialog('<h2>게시물 신고</h2><p>스팸, 개인정보 노출, 부적절한 글을 알려주세요. 다수 신고된 글은 자동으로 검토 상태로 전환됩니다.</p><form id="reportForm" class="dialog-form"><label class="field"><span>신고 사유</span><select name="reason">'+['스팸·광고','부적절한 표현','개인정보 노출','기타'].map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></label><button class="primary-btn" type="submit">신고하기</button></form>');}
@@ -143,14 +169,15 @@ document.addEventListener('click',async ev=>{
   if(t.matches('[data-nav]')){ev.preventDefault();navigate(t.dataset.nav);return;}
   if(t.matches('[data-kind-nav]')){state.filter=t.dataset.kindNav;navigate('community');return;}
   if(t.matches('[data-filter]')){state.filter=t.dataset.filter;renderFeed();return;}
-  if(t.matches('[data-open-post]')){await openPost(t.dataset.openPost);return;}
+  if(t.matches('[data-open-post]')){try{await openPost(t.dataset.openPost);}catch(e){notice(cleanError(e));}return;}
   if(t.matches('[data-auth-mode]')){authDialog(t.dataset.authMode);return;}
   const action=t.dataset.action;if(!action)return;
   try{
     switch(action){
       case 'close':closeDialog();break;
-      case 'auth':authDialog();break;
-      case 'newPost':compose('기도');break;
+      case 'auth':if(state.postId)linkedPost=state.postId;authDialog();break;
+      case 'newPost':compose();break;
+      case 'sharePost':await sharePost();break;
       case 'google':await googleSignIn();break;
       case 'logout':await signOut(auth);closeDialog();notice('로그아웃했습니다.');break;
       case 'consentConfirm':
@@ -162,11 +189,11 @@ document.addEventListener('click',async ev=>{
         if(!email)break;await sendPasswordResetEmail(auth,email);notice('비밀번호 재설정 메일을 발송했습니다.');break;}
       case 'saveNickname':{if(!requireUser())break;const nick=$('#nicknameInput')?.value.trim();state.profile={...state.profile,...await api('setNickname',{nickname:nick})};renderProfile();updateAuthState();notice('닉네임이 변경되었습니다.');break;}
       case 'deleteAccount':await doDeleteAccount();break;
-      case 'react':{const id=state.postId;if(!id)break;const v=await api('react',{id});notice(v.added?'마음을 전했습니다.':'이미 참여한 게시물입니다.');closeDialog();await refresh();break;}
+      case 'react':{const id=state.postId;if(!id||!requireUser())break;const v=await api('react',{id});notice(v.added?'마음을 전했습니다.':'이미 참여한 게시물입니다.');closeDialog();await refresh();break;}
       case 'deletePost':{if(!state.postId||!confirm('이 게시물을 삭제하시겠습니까?'))break;await api('delete',{id:state.postId});closeDialog();await refresh();notice('삭제했습니다.');break;}
-      case 'reportPost':await reportDialog();break;
+      case 'reportPost':if(requireUser())await reportDialog();break;
       case 'moderatePost':{
-        const p=state.posts.find(p=>p.id===state.postId);
+        const p=state.post;
         if(!p)break;
         await api('moderate',{id:state.postId,hidden:!p.reported});
         closeDialog();await refresh();notice('게시물 검토 상태가 변경되었습니다.');break;
@@ -187,7 +214,7 @@ document.addEventListener('submit',async ev=>{
       if(!requireUser())return;
       if(!form.elements.publicCheck.checked)throw Error('공개 안내를 확인해주세요.');
       await api('create',{kind:form.elements.kind.value,title:form.elements.title.value,body:form.elements.body.value});
-      closeDialog();state.filter='전체';navigate('community');await refresh();notice('나눔이 등록되었습니다.');
+      closeDialog();state.filter='전체';navigate('community');await refresh();notice('글이 등록되었습니다.');
     }
     else if(form.id==='commentForm'){
       await api('comment',{id:state.postId,body:form.elements.body.value});form.reset();await refreshComments();await refresh();notice('댓글이 등록되었습니다.');
@@ -198,7 +225,7 @@ document.addEventListener('submit',async ev=>{
   }catch(e){notice(cleanError(e));}
   finally{if(btn)btn.disabled=false;}
 });
-$('#newPostBtn').addEventListener('click',()=>compose(state.filter==='전체'?'기도':state.filter));
+$('#newPostBtn').addEventListener('click',()=>compose(state.filter==='전체'?'자유':state.filter));
 $('#authAction').addEventListener('click',()=>state.user&&state.profile?navigate('me'):authDialog());
 $('#homeQuizBtn').addEventListener('click',()=>{navigate('play');$('#bqLaunch')?.click();});
 $('#installHelpBtn').addEventListener('click',appInstallTip);

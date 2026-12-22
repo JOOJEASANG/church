@@ -483,6 +483,7 @@
       ".write": false,
       ".indexOn": [
         "createdAt",
+        "openAt",
         "authorUid"
       ]
     },
