@@ -12,7 +12,7 @@ const { onValueCreated, onValueWritten } = require('firebase-functions/v2/databa
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
-const { getDatabase } = require('firebase-admin/database');
+const { getDatabase, ServerValue } = require('firebase-admin/database');
 const { getMessaging } = require('firebase-admin/messaging');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
@@ -505,8 +505,45 @@ async function collectCommunityDeletes(updates, uid) {
     collectUidMarkers(updates, 'communityReactions', uid),
     collectUidMarkers(updates, 'communityReports', uid)
   ]);
+  // 남의 글에서 사라지는 댓글·공감 수를 함께 줄입니다.
+  const removed = {};
+  for (const path of Object.keys(updates)) {
+    const [root, postId, child] = path.split('/');
+    const field = { communityComments: 'comments', communityReactions: 'reactions' }[root];
+    if (!field || !child || ownIds.includes(postId)) continue;
+    removed[postId] = removed[postId] || {};
+    removed[postId][field] = (removed[postId][field] || 0) + 1;
+  }
+  await Promise.all(Object.entries(removed).map(async ([postId, fields]) => {
+    const post = await db.ref('communityPosts/' + postId).get();
+    if (!post.exists()) return;
+    for (const [field, count] of Object.entries(fields)) {
+      const drop = Math.min(count, Math.max(0, Number(post.child(field).val()) || 0));
+      if (drop) updates['communityPosts/' + postId + '/' + field] = ServerValue.increment(-drop);
+    }
+  }));
   updates['communityProfiles/' + uid] = null;
   updates['communityQuota/' + uid] = null;
+}
+
+async function collectQuizDeletes(updates, uid) {
+  for (const path of ['quizStatsServer', 'quizCustomQuestionsServer', 'quizPracticeSessions', 'quizV2PracticeSessions'])
+    updates[`${path}/${uid}`] = null;
+  await Promise.all([
+    ['quizCompetitionRooms', 'quizCompetitionCodes'],
+    ['quizV2CompetitionRooms', 'quizV2CompetitionCodes']
+  ].map(async ([rooms, codes]) => {
+    const snap = await getDatabase().ref(rooms).get();
+    snap.forEach((child) => {
+      const room = child.val() || {};
+      if (room.hostUid === uid) {
+        updates[`${rooms}/${child.key}`] = null;
+        if (room.code) updates[`${codes}/${room.code}`] = null;
+      } else if (room.participants?.[uid]) {
+        updates[`${rooms}/${child.key}/participants/${uid}`] = null;
+      }
+    });
+  }));
 }
 
 function compactUpdates(updates) {
@@ -568,7 +605,8 @@ exports.deleteMyAccount = onCall({ timeoutSeconds: 120, memory: '512MiB' }, asyn
     collectUidMarkers(updates, 'postLikes', uid),
     collectUidMarkers(updates, 'prayedBy', uid),
     collectEscapeDeletes(updates, uid, escapePrefixes),
-    collectCommunityDeletes(updates, uid)
+    collectCommunityDeletes(updates, uid),
+    collectQuizDeletes(updates, uid)
   ]);
 
   for (const postId of ownPostIds) {

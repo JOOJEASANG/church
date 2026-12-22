@@ -387,7 +387,9 @@ async function handleRoomAnswer(member, data) {
   let accepted = false;
 
   await getDatabase().ref(`quizCompetitionRooms/${roomId}/participants/${member.uid}`).transaction((p) => {
-    if (!p || Number(p.lastAnsweredIndex) === index) return;
+    accepted = false;
+    if (!p) return p;
+    if (Number(p.lastAnsweredIndex) === index) return;
     accepted = true;
     p.score = (Number(p.score) || 0) + points;
     p.correctCount = (Number(p.correctCount) || 0) + (correct ? 1 : 0);

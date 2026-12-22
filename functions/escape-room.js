@@ -35,7 +35,7 @@ async function member(request) {
   if (!admin.exists() && profile.child('status').val() === 'suspended') error('permission-denied', '현재 이용이 정지된 계정입니다.');
   const communityNick = (await db.ref('communityProfiles/' + uid + '/nickname').get()).val();
   const displayName = str(communityNick || ('이웃-' + uid.slice(-5)), 30);
-  return { uid, displayName };
+  return { uid, displayName, isAdmin: admin.exists() };
 }
 function publicRoom(id, raw) {
   const game = object(raw);
@@ -47,7 +47,7 @@ function publicRoom(id, raw) {
       id: s.id, title: s.title, question: s.question, imagePath: s.imagePath || '',
       hintCount: (s.hints || []).length
     })),
-    published: game.published === true, updatedAt: game.updatedAt || 0,
+    published: game.published === true, hiddenByAdmin: game.hiddenByAdmin === true, updatedAt: game.updatedAt || 0,
     createdAt: game.createdAt || 0
   };
 }
@@ -168,6 +168,10 @@ function requestOriginHost(header) {
 }
 exports._testing = { normalize, validateSteps, publicRoom, handle: handleEscapeRoom };
 
+function logModeration(actorUid, gameId, action) {
+  return getDatabase().ref('communityModerationLog').push().set({ gameId, actorUid, action, createdAt: Date.now() });
+}
+
 async function handleEscapeRoom(request) {
   const user = await member(request);
   const d = object(request.data);
@@ -205,6 +209,7 @@ async function handleEscapeRoom(request) {
       const old = await getGame(id);
       if (old.authorUid !== user.uid) error('permission-denied', '본인이 만든 방탈출만 수정할 수 있습니다.');
       const published = d.published === true;
+      if (published && old.hiddenByAdmin) error('failed-precondition', '운영자가 숨긴 작품입니다. 임시저장만 할 수 있으며, 다시 공개하려면 운영자의 복구가 필요합니다.');
       const steps = validateSteps(d.steps, user.uid, id, !published);
       const title = str(d.title, 100) || (published ? '' : '제목 없는 방탈출');
       if (published && title.length < 2) error('invalid-argument', '방탈출 제목을 두 글자 이상 입력해주세요.');
@@ -219,11 +224,40 @@ async function handleEscapeRoom(request) {
     case 'delete': {
       const id = validId(d.roomId);
       const game = await getGame(id);
-      if (game.authorUid !== user.uid) error('permission-denied', '본인 작품만 삭제할 수 있습니다.');
-      if (game.published) error('failed-precondition', '공개 중인 작품은 먼저 비공개로 전환해주세요.');
+      if (game.authorUid !== user.uid && !user.isAdmin) error('permission-denied', '본인 작품만 삭제할 수 있습니다.');
+      if (game.published && !user.isAdmin) error('failed-precondition', '공개 중인 작품은 먼저 비공개로 전환해주세요.');
       await db.ref('escapeGames/' + id).remove();
-      const prefix = 'escape-media/' + user.uid + '/' + id + '/';
+      const prefix = 'escape-media/' + game.authorUid + '/' + id + '/';
       await getStorage().bucket().deleteFiles({ prefix, force: true }).catch(() => {});
+      if (game.authorUid !== user.uid) await logModeration(user.uid, id, 'escape-delete');
+      return { ok: true };
+    }
+    case 'adminList': {
+      if (!user.isAdmin) error('permission-denied', '관리자만 사용할 수 있습니다.');
+      const snap = await db.ref('escapeGames').orderByKey().limitToLast(100).get();
+      const entries = [];
+      // 공개한 적 없는 개인 임시저장 작품은 운영자에게도 보여주지 않습니다.
+      snap.forEach(child => {
+        const r = child.val();
+        if (!r.published && !r.hiddenByAdmin) return;
+        const view = publicRoom(child.key, r);
+        entries.push({ id: view.id, title: view.title, description: view.description, author: view.author,
+          stepCount: view.stepCount, hidden: view.hiddenByAdmin, updatedAt: view.updatedAt,
+          excerpt: str(view.steps.map(s => s.question).join(' / '), 300) });
+      });
+      entries.sort((a, b) => b.updatedAt - a.updatedAt);
+      return { rooms: entries };
+    }
+    case 'moderate': {
+      if (!user.isAdmin) error('permission-denied', '관리자만 사용할 수 있습니다.');
+      if (typeof d.hidden !== 'boolean') error('invalid-argument', '처리 상태가 올바르지 않습니다.');
+      const id = validId(d.roomId);
+      const game = await getGame(id);
+      if (d.hidden ? !game.published : !game.hiddenByAdmin) error('failed-precondition', '이미 처리되었거나 공개되지 않은 작품입니다.');
+      // 숨긴 동안 제작자가 비워 둔 문제가 있으면 다시 공개하지 않습니다.
+      if (!d.hidden) validateSteps(game.steps, game.authorUid, id);
+      await db.ref('escapeGames/' + id).update({ published: !d.hidden, hiddenByAdmin: d.hidden ? true : null });
+      await logModeration(user.uid, id, d.hidden ? 'escape-hide' : 'escape-restore');
       return { ok: true };
     }
     case 'get': {
