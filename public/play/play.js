@@ -1,10 +1,11 @@
 // 학생 참여 화면. 로그인·분석 도구를 쓰지 않으려고 Firebase SDK 없이 서버 함수만 호출합니다.
 import { esc, toast, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
+import { teamPicker, missionScreen, bingoResult } from '/group/bingo.js';
 
 const ENDPOINT = 'https://asia-northeast3-church-399cb.cloudfunctions.net/youthGroup';
 const STORE = 'youthPlay';
 const app = document.getElementById('app');
-const state = { token: '', view: null, drawn: '', timer: null, busy: false, help: false };
+const state = { token: '', view: null, drawn: '', timer: null, busy: false, help: false, cell: null };
 const load = () => { try { return JSON.parse(sessionStorage.getItem(STORE)) || {}; } catch { return {}; } };
 const save = (value) => { try { value ? sessionStorage.setItem(STORE, JSON.stringify(value)) : sessionStorage.removeItem(STORE); } catch {} };
 
@@ -20,7 +21,7 @@ async function api(action, data = {}) {
 
 function joinScreen(message = '') {
   clearTimeout(state.timer);
-  Object.assign(state, { token: '', view: null, drawn: '', help: false });
+  Object.assign(state, { token: '', view: null, drawn: '', help: false, cell: null });
   const code = (new URL(location.href).searchParams.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   document.body.classList.add('play-page');
   app.innerHTML = `<div><img class="play-logo" src="/icons/mark.svg" alt="크리스천 커뮤니티"><form class="account-panel play-card" id="joinForm">
@@ -44,7 +45,7 @@ function questionScreen(v) {
       : `<p class="helper-note center">${v.me.answered ? '답을 보냈어요. 선생님이 정답을 열 때까지 기다려주세요.' : '빨리 맞힐수록 점수가 높아요.'}</p>`}`;
 }
 function shareScreen(v) {
-  return `<section class="account-panel center"><span class="overline">퀴즈 결과</span><h1>${v.me.rank}등 · ${v.me.score}점</h1><div class="board">${boardRows(v.quiz.board)}</div></section>
+  return `${v.bingo ? bingoResult(v) : `<section class="account-panel center"><span class="overline">퀴즈 결과</span><h1>${v.me.rank}등 · ${v.me.score}점</h1><div class="board">${boardRows(v.quiz.board)}</div></section>`}
     <section class="account-panel word-card"><span class="overline">오늘의 말씀</span><h2>${esc(v.passage)}</h2><p>${esc(v.question)}</p></section>
     <div id="helpArea">${state.help ? helpBox() : ''}</div>
     ${v.notesLeft ? `<form class="account-panel" id="noteForm">
@@ -59,10 +60,16 @@ function draw(v) {
   state.view = v;
   const head = `<header class="play-head"><span>${esc(v.groupName || '')}</span><strong>${esc(v.title)}</strong></header>`;
   // 나눔을 쓰는 동안에는 폼을 다시 그리지 않고 목록만 바꿉니다.
-  const key = JSON.stringify(v.status === 'share' ? [v.status, v.notesLeft, v.teacherNotes, state.help] : v);
+  const key = JSON.stringify(v.status === 'share' ? [v.status, v.notesLeft, v.teacherNotes, state.help] : [v, state.cell]);
   if (key !== state.drawn) {
     state.drawn = key;
-    if (v.status === 'lobby') app.innerHTML = head + `<section class="account-panel center"><h1>${esc(v.name)}님, 반가워요!</h1><p>선생님이 시작하면 문제가 나타납니다.</p><strong class="big-count">${v.players}명</strong><p>함께하고 있어요</p></section>`;
+    if (v.bingo && v.status === 'lobby') app.innerHTML = head + teamPicker(v);
+    else if (v.status === 'bingo') {
+      const open = app.querySelector('details')?.open, focus = document.activeElement?.dataset.cell;
+      app.innerHTML = head + missionScreen(v, state.cell);
+      if (open) app.querySelector('details').open = true;
+      if (focus) app.querySelector(`[data-cell="${focus}"]`)?.focus({ preventScroll: true });
+    } else if (v.status === 'lobby') app.innerHTML = head + `<section class="account-panel center"><h1>${esc(v.name)}님, 반가워요!</h1><p>선생님이 시작하면 문제가 나타납니다.</p><strong class="big-count">${v.players}명</strong><p>함께하고 있어요</p></section>`;
     else if (v.status === 'quiz' && v.quiz.question) app.innerHTML = head + questionScreen(v);
     else if (v.status === 'share') app.innerHTML = head + shareScreen(v);
     else if (v.status === 'closed') { save(null); app.innerHTML = head + '<section class="account-panel center"><h1>오늘도 함께해서 좋았어요</h1><p>모임이 끝났습니다. 다음에 또 만나요!</p><a class="primary-btn" href="/">처음으로</a></section>'; }
@@ -118,6 +125,13 @@ app.addEventListener('submit', (event) => {
   });
 });
 app.addEventListener('click', (event) => {
+  const cell = event.target.closest('[data-cell]'), team = event.target.closest('[data-team]'), mission = event.target.closest('[data-mission]');
+  if (cell) { state.cell = Number(cell.dataset.cell); draw(state.view); return; }
+  if (team) act(team, async () => draw((await api('playTeam', { token: state.token, team: Number(team.dataset.team) })).view));
+  if (mission) act(mission, async () => {
+    draw((await api('playMission', { token: state.token, cell: Number(mission.dataset.mission) })).view);
+    toast('선생님께 확인을 요청했어요.');
+  });
   const button = event.target.closest('[data-answer]');
   if (!button) return;
   const index = state.view.quiz.index, selected = Number(button.dataset.answer);
