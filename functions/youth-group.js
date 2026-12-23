@@ -194,7 +194,18 @@ async function gameHost(uid, d) {
   const { meeting } = await meetingForTeacher(uid, mid), game = gameOf(meeting.type);
   if (!game || meeting.status !== 'game') bad('놀이를 진행하는 중에만 할 수 있습니다.', 'failed-precondition');
   await changeGame(mid, (now) => game.hostAct(now, d, Date.now()));
+  if (d.act === 'drop' && meeting.game.players?.[d.id]) await ref(`youthGuests/${id(d.id)}`).remove();
   return hostView(uid, mid);
+}
+/** 기기를 바꾸거나 기록을 지운 학생이 같은 자리로 돌아오게 합니다. 이전 기기의 참가 정보는 쓸 수 없게 됩니다. */
+async function gameRejoin(uid, d) {
+  const mid = id(d.meetingId), guestId = id(d.id);
+  const { meeting } = await meetingForTeacher(uid, mid), path = `youthGuests/${guestId}`, guest = await read(path);
+  if (!meeting.code || guest?.meetingId !== mid) bad('참가자를 찾지 못했습니다.', 'not-found');
+  const secret = crypto.randomBytes(24).toString('hex');
+  await ref(`${path}/secretHash`).set(hash(secret));
+  const url = `${PLAY_URL}?code=${meeting.code}#resume=${guestId}.${secret}`;
+  return { name: guest.name, image: await QRCode.toDataURL(url, { width: 480, margin: 2, errorCorrectionLevel: 'M' }) };
 }
 async function gameSheet(uid, d) {
   const { meeting } = await meetingForTeacher(uid, d.meetingId), game = gameOf(meeting.type);
@@ -283,12 +294,14 @@ async function playJoin(d) {
   const mid = entry.meetingId;
   const meeting = await meetingById(mid);
   if (meeting.status === 'closed') bad('이미 끝난 모임입니다.', 'failed-precondition');
+  const rule = gameOf(meeting.type), limit = Math.min(MAX_GUESTS, rule?.max || MAX_GUESTS);
+  if (rule?.closed && meeting.status !== 'lobby') bad('이미 짝을 정해서 새로 들어올 수 없어요. 선생님께 말씀해주세요.', 'failed-precondition');
   // 정원과 별명을 한 번에 확보해 동시에 들어와도 겹치지 않게 합니다.
   const key = hash(name.toLocaleLowerCase('ko-KR').replace(/\s+/g, '')).slice(0, 24);
   let full = false;
   const claim = await ref(`youthMeetings/${mid}/names`).transaction((now) => {
     const names = obj(now);
-    full = Object.keys(names).length >= MAX_GUESTS;
+    full = Object.keys(names).length >= limit;
     if (full || names[key]) return undefined;
     return { ...names, [key]: true };
   }, undefined, false);
@@ -526,12 +539,14 @@ async function memberAction(m, action, d) {
       await quota(uid, 'youthMeeting', 20);
       const open = await ref('youthMeetings').orderByChild('groupId').equalTo(gid).get();
       const stale = [];
-      open.forEach((child) => { if (child.val().status !== 'closed') stale.push([child.key, child.val()]); });
+      // 여러 날 이어지는 놀이는 다른 모임과 함께 열어둘 수 있습니다.
+      const aside = (type) => Boolean(gameOf(type)?.aside);
+      open.forEach((child) => { if (child.val().status !== 'closed' && aside(child.val().type) === aside(d.type)) stale.push([child.key, child.val()]); });
       for (const [mid, meeting] of stale) await closeMeeting(mid, meeting);
       const room = isBingo || game ? null : await quiz.roomCreate({ uid, name: m.nickname }, { ...obj(d.quiz), title });
       // 진행하는 교사는 순위에 넣지 않습니다.
       if (room) await ref(`quizV2CompetitionRooms/${room.roomId}/participants/${uid}`).remove();
-      const mid = ref('youthMeetings').push().key, now = Date.now(), expiresAt = now + MEETING_MS * (game?.days || 1);
+      const mid = ref('youthMeetings').push().key, now = Date.now(), expiresAt = now + MEETING_MS * (game?.daysOf?.(gameState) || game?.days || 1);
       const code = await claimCode('youthMeetingCodes', 6, { meetingId: mid, expiresAt });
       await ref(`youthMeetings/${mid}`).set({ groupId: gid, hostUid: uid, title, passage, question, status: 'lobby', code,
         ...(room ? { quizRoomId: room.roomId, quizCode: room.code, revealed: -1 } : game ? { type: d.type, game: gameState } : { type: 'bingo', bingo: board }), createdAt: now, expiresAt });
@@ -547,6 +562,7 @@ async function memberAction(m, action, d) {
     case 'advance': return advance(uid, d);
     case 'bingoMark': return bingoMark(uid, d);
     case 'gameHost': return gameHost(uid, d);
+    case 'gameRejoin': return gameRejoin(uid, d);
     case 'gameSheet': return gameSheet(uid, d);
     case 'deleteNote': {
       await meetingForTeacher(uid, d.meetingId);

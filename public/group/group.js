@@ -66,11 +66,11 @@ function memberRow(m, g) {
 function drawGroup(g, help = false) {
   state.group = g; state.meeting = null;
   history.replaceState(null, '', '/group/?id=' + encodeURIComponent(g.id));
-  const teacher = g.role === 'teacher', live = g.meetings.find((m) => m.status !== 'closed');
+  const teacher = g.role === 'teacher', live = g.meetings.filter((m) => m.status !== 'closed');
   const members = [...g.members].sort((a, b) => (a.status === 'active') - (b.status === 'active') || (b.role === 'teacher') - (a.role === 'teacher'));
   show('group', `<div class="page-intro"><span class="overline">${esc(g.dept)}</span><h1>${esc(g.name)}</h1><p>우리가 함께 기도한 횟수 <strong>${g.prayedTotal}번</strong></p></div>
     ${help ? helpBox() : ''}
-    ${live ? `<section class="account-panel live-card"><div><span class="overline">지금 열린 모임</span><h2>${esc(live.title)}</h2><p>참여 코드 <strong>${esc(live.code)}</strong></p></div><div class="group-actions">${teacher ? button('진행 화면 열기', 'openMeeting', { id: live.id }, 'primary-btn') : ''}<a class="outline-btn" href="/play/?code=${esc(live.code)}">참여하기</a></div></section>` : ''}
+    ${live.map((live) => `<section class="account-panel live-card"><div><span class="overline">지금 열린 모임</span><h2>${esc(live.title)}</h2><p>참여 코드 <strong>${esc(live.code)}</strong></p></div><div class="group-actions">${teacher ? button('진행 화면 열기', 'openMeeting', { id: live.id }, 'primary-btn') : ''}<a class="outline-btn" href="/play/?code=${esc(live.code)}">참여하기</a></div></section>`).join('')}
     ${teacher ? `<section class="account-panel"><div class="section-head"><div><h2>모임 열기</h2><p>퀴즈, 빙고, 보물찾기 같은 놀이로 함께 웃고, 말씀을 나눕니다.</p></div>${button('모임 준비하기', 'newMeeting', {}, 'primary-btn')}</div>
       <p>학생 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${iconButton('copy', '초대 코드 복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
       ${g.teacherNotes ? '' : '<p class="group-alert">선생님이 두 명 이상이면 학생이 "선생님들께만" 글을 보낼 수 있습니다. 함께 섬기는 선생님을 초대해주세요.</p>'}</section>` : ''}
@@ -166,6 +166,10 @@ const actions = {
   newMeeting: (d) => (d.kind === 'bingo' ? newBingo() : GAMES[d.kind] ? newGame(d.kind) : newMeeting()),
   fillVerse: (d) => GAMES.treasure.fill(app.querySelector('form'), Number(d.index)),
   gameSheet: async () => { const { id } = state.meeting, sheet = await api('gameSheet', { meetingId: id }); show('sheet', sheetHtml(sheet)); },
+  gameRejoin: async (d) => {
+    const { id } = state.meeting, link = await api('gameRejoin', { meetingId: id, id: d.id });
+    show('sheet', `<section class="account-panel center"><h1>${esc(link.name)}님 다시 연결</h1><p>본인 폰의 카메라로 찍어주세요. 이전 폰에서는 더 이상 열리지 않습니다.</p><img class="host-qr" src="${esc(link.image)}" alt="다시 연결 QR"><div class="group-actions">${button('모임으로 돌아가기', 'backToMeeting', {}, 'primary-btn')}</div></section>`);
+  },
   print: () => window.print(),
   backToMeeting: async () => openMeeting(await api('meeting', { meetingId: state.meeting.id })),
   pack: (d) => fillPack(app.querySelector('form'), Number(d.index)),
@@ -212,7 +216,11 @@ const forms = {
 };
 app.addEventListener('click', (event) => {
   const move = event.target.closest('[data-act]');
-  if (move) { run(move, async () => drawMeeting(await api('gameHost', { meetingId: state.meeting.id, ...move.dataset }))); return; }
+  if (move) {
+    const { ask, ...data } = move.dataset;
+    if (!ask || confirm(ask)) run(move, async () => drawMeeting(await api('gameHost', { meetingId: state.meeting.id, ...data })));
+    return;
+  }
   const control = event.target.closest('[data-do]');
   if (control) run(control, () => actions[control.dataset.do](control.dataset));
 });

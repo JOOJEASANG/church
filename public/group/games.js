@@ -21,6 +21,21 @@ const VERSES = [
   ['요한복음 3:16', '하나님이 세상을 이처럼 사랑하사 독생자를 주셨으니 이는 저를 믿는 자마다 멸망치 않고 영생을 얻게 하려 하심이니라', '하나님이 나를 사랑하신다는 것을 언제 느끼나요?']
 ];
 
+const ROLES = {
+  disciple: ['제자', '밤에는 한 사람을 위해 기도하고, 낮에는 이야기를 나누며 유다를 찾아주세요.'],
+  judas: ['유다', '정체를 숨기세요. 밤마다 유다끼리 한 사람을 골라 내보냅니다.'],
+  nathan: ['선지자 나단', '밤마다 한 사람이 유다인지 알아볼 수 있어요.'],
+  samaritan: ['선한 사마리아인', '밤마다 한 사람을 골라 지켜줍니다. 나를 지켜도 돼요.']
+};
+const NEWS = {
+  quiet: () => '밤사이 아무 일도 없었어요.', saved: () => '누군가 위험했지만, 선한 사마리아인이 지켜주었어요!',
+  left: (n) => `${esc(n.name)}님이 밤사이 마을을 떠났어요.`, tie: () => '표가 갈려서 아무도 떠나지 않았어요.',
+  voted: (n) => `${esc(n.name)}님이 떠났어요. ${n.judas ? '유다였습니다!' : '유다가 아니었어요.'}`
+};
+const news = (g) => (g.news ? `<p class="game-news">${NEWS[g.news.kind](g.news)}</p>` : '');
+const PHASE = { role: '역할을 확인하세요', night: '밤이 되었습니다', day: '아침이 밝았습니다', vote: '투표해주세요', result: '투표 결과' };
+const endCard = (g) => `<h1>${g.win === 'judas' ? '유다 팀이 이겼어요!' : '제자들이 이겼어요!'}</h1>${news(g)}<div class="name-cloud center-cloud">${g.roles.map((r) => `<span class="${r.role === 'judas' ? 'is-judas' : ''}">${esc(r.name)} · ${ROLES[r.role][0]}</span>`).join('')}</div>`;
+
 export const GAMES = {
   charades: {
     name: '몸으로 말해요', note: '몸짓만 보고 맞혀요',
@@ -81,6 +96,48 @@ export const GAMES = {
       return card(`<strong class="game-big">${g.found.length} / ${g.total}</strong><p>숨어 있는 QR을 휴대폰 카메라로 찍어주세요.</p><form id="findForm" class="find-form"><label class="sr-only" for="findCode">QR 아래 코드</label><input class="input code-input" id="findCode" name="code" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="QR 아래 코드" required><button class="primary-btn" type="submit">찾았어요</button></form>`)
         + (g.found.length ? `<section class="account-panel"><h2>우리 조가 찾은 조각</h2><ul class="found-list">${g.found.map(row).join('')}</ul></section>` : '') + boardPanel(g.board, v.team);
     }
+  },
+  mafia: {
+    name: '성경 마피아', note: '이야기하며 유다를 찾아요',
+    form() { const t = talk('성경 마피아', '에베소서 4:25', '솔직하게 말하기 어려웠던 적이 있나요? 서로 믿을 수 있는 우리가 되려면 무엇이 필요할까요?'); return t.head + t.tail; },
+    data: () => ({}),
+    guide: '5~30명이 둘러앉아 합니다. 역할은 각자의 폰에만 보이고, 선생님은 사회자가 되어 밤과 낮을 넘겨주세요. 놀이일 뿐이니 친구를 몰아세우지 않도록 도와주세요.',
+    result: (v) => (v.game.win ? `<section class="account-panel center"><span class="overline">성경 마피아 결과</span><h1>${v.game.win === 'judas' ? '유다 팀 승리' : '제자들 승리'}</h1></section>` : ''),
+    host(g) {
+      if (g.phase === 'over') return card(`${endCard(g)}<div class="group-actions">${act('한 판 더', { act: 'again' })}</div>`);
+      const guide = { role: '모두 폰에서 역할을 확인했나요? 옆 사람에게 보이지 않게 해주세요.', night: '모두 고개를 숙이고 폰에서 한 사람을 골라주세요.', day: '누가 유다일까요? 3분쯤 이야기를 나눠보세요.', vote: '유다라고 생각하는 사람을 골라주세요.', result: '' }[g.phase];
+      const label = { role: '밤으로', night: '아침으로', day: '투표하기', vote: '투표 마치기', result: '다음 밤으로' }[g.phase], counting = ['night', 'vote'].includes(g.phase);
+      return `<div class="host-grid">${card(`${g.day ? `<span class="overline">${g.day}일째</span>` : ''}<h1>${PHASE[g.phase]}</h1>${news(g)}<p>${guide}</p>${counting ? `<strong class="game-big">${g.acted} / ${g.need}명</strong>` : ''}<div class="group-actions">${act(label, { act: 'next', phase: g.phase, day: g.day })}</div>`, g.phase === 'night' ? 'is-night' : '')}
+        <section class="account-panel"><h2>남은 사람 ${g.alive.length}명</h2><div class="name-cloud">${g.alive.map((n) => `<span>${esc(n)}</span>`).join('')}</div>${g.out.length ? `<h2>떠난 사람</h2><div class="name-cloud is-out">${g.out.map((n) => `<span>${esc(n)}</span>`).join('')}</div>` : ''}</section></div>`;
+    },
+    play(v, ui) {
+      const g = v.game, me = g.me;
+      if (g.phase === 'over') return card(endCard(g));
+      if (!me.role) return card('<h1>이번 판은 구경해주세요</h1><p>다음 판부터 함께할 수 있어요.</p>');
+      const [role, tip] = ROLES[me.role];
+      const secret = `<section class="account-panel role-card"><button type="button" class="outline-btn" data-peek aria-expanded="${ui.peek}">${ui.peek ? '역할 숨기기' : '내 역할 보기'}</button>${ui.peek ? `<div class="center"><h2>${role}</h2><p>${tip}</p>${me.friends?.length ? `<p>함께하는 유다: <b>${me.friends.map(esc).join(', ')}</b></p>` : ''}${me.check ? `<p class="game-news">${esc(me.check.name)}님은 ${me.check.judas ? '유다입니다!' : '유다가 아니에요.'}</p>` : ''}</div>` : ''}</section>`;
+      if (me.out) return card(`<h1>이번 판에서는 떠났어요</h1><p>아는 것을 말하지 말고 지켜봐주세요.</p>${news(g)}`) + secret;
+      // 밤에는 모두 같은 모양의 화면이라 옆 사람이 봐도 역할을 알 수 없습니다.
+      const pickList = me.choices ? `<div class="pick-list">${me.choices.map((c) => `<button type="button" data-act="choose" data-phase="${g.phase}" data-id="${esc(c.id)}" aria-pressed="${c.id === me.chosen}">${esc(c.name)}</button>`).join('')}</div>` : '';
+      const text = { role: '<p>아래에서 내 역할을 몰래 확인하세요.</p>', night: `<p>${me.chosen ? '골랐어요. 아침까지 기다려주세요.' : '내 역할에 맞게 한 사람을 골라주세요.'}</p>`, day: '<p>폰을 내려놓고 이야기를 나눠보세요.</p>', vote: `<p>${me.chosen ? '투표했어요. 끝나기 전까지 바꿀 수 있어요.' : '유다라고 생각하는 사람은?'}</p>`, result: '<p>선생님이 다음 밤을 시작합니다.</p>' }[g.phase];
+      return card(`<h1>${PHASE[g.phase]}</h1>${news(g)}${text}${pickList}`, g.phase === 'night' ? 'is-night' : '') + secret;
+    }
+  },
+  angel: {
+    name: '비밀 천사', note: '며칠 동안 몰래 친구를 챙겨요',
+    form() { const t = talk('비밀 천사', '갈라디아서 6:9-10', '몰래 챙김을 받으니 어땠나요? 앞으로도 이어가고 싶은 작은 친절은 무엇인가요?'); return `${t.head}${select('기간', 'days', [[3, '3일'], [5, '5일'], [7, '일주일'], [14, '2주']], 7)}${t.tail}`; },
+    data: (f) => ({ days: f.get('days') }),
+    guide: '마니또 놀이입니다. 모두 들어온 뒤 시작하면 짝이 정해지고, 그 뒤에는 새로 들어올 수 없습니다. 진행하는 동안 퀴즈 같은 다른 모임도 따로 열 수 있습니다. 놀림이 되지 않도록 익명 쪽지 기능은 넣지 않았습니다.',
+    result: (v) => (v.game.from ? `<section class="account-panel center"><span class="overline">나를 챙겨준 비밀 천사</span><h1>${esc(v.game.from)}</h1></section>` : ''),
+    host: (g) => `<div class="host-grid">${card(g.revealed ? '<h1>비밀 천사가 공개됐어요!</h1><p>폰에서 나의 천사를 확인하고 고마움을 전해주세요.</p>' : `<span class="overline">${g.days}일 중 ${g.day}일째</span><h1>서로 몰래 챙기는 중</h1><strong class="game-big">${g.done}번</strong><p>지금까지 해낸 미션이에요. 마지막 날 모두 모였을 때 공개해주세요.</p><div class="group-actions">${act('천사 공개하기', { act: 'reveal', ask: '모두의 비밀 천사를 공개할까요? 되돌릴 수 없습니다.' })}</div>`)}
+      <details class="account-panel"><summary>짝과 참여 현황 (선생님만)</summary>${g.list.map((p) => `<div class="request-row"><span><b>${esc(p.name)}</b> → ${esc(p.to)}<small>미션 ${p.done}번</small></span><span class="group-actions"><button type="button" class="outline-btn" data-do="gameRejoin" data-id="${esc(p.id)}">다시 연결</button>${g.revealed ? '' : act('빼기', { act: 'drop', id: p.id, ask: `${p.name}님을 뺄까요? 챙기던 친구는 다른 천사가 이어받습니다.` }, 'text-btn')}</span></div>`).join('')}<p class="helper-note">폰을 바꾼 학생은 "다시 연결"의 QR을 찍으면 이어서 할 수 있습니다.</p></details></div>`,
+    play(v) {
+      const g = v.game;
+      if (g.revealed) return card(`<span class="overline">나를 챙겨준 비밀 천사는</span><h1>${esc(g.from)}</h1><p>고마운 마음을 직접 전해보세요. 나는 ${esc(g.to)}님을 챙겼어요.</p>`);
+      return card(`<span class="overline">내가 챙길 친구</span><h1 class="game-word">${esc(g.to)}</h1><p>비밀이에요! 들키지 않게 챙겨주세요.</p>`)
+        + card(`<span class="overline">${g.days}일 중 ${g.day}일째 · 해낸 미션 ${g.count}개</span><h2>${esc(g.mission)}</h2>${g.today ? '<p>오늘 미션을 해냈어요! 내일 또 만나요.</p>' : act('오늘 미션 했어요', { act: 'done', day: g.day })}`)
+        + `<p class="helper-note center">이 주소를 즐겨찾기해두면 매일 바로 들어올 수 있어요. <a href="/play/?code=">다른 모임 참여하기</a></p>`;
+    }
   }
 };
 export const gameForm = (type) => GAMES[type].form();
@@ -88,7 +145,7 @@ export function sheetHtml(sheet) {
   return `<div class="page-intro no-print"><h1>숨길 QR</h1><p>인쇄해서 오려 숨겨주세요. 순서 번호는 선생님 확인용이라 QR에는 적지 않았습니다.</p><div class="group-actions"><button type="button" class="primary-btn" data-do="print">인쇄하기</button><button type="button" class="outline-btn" data-do="backToMeeting">모임으로 돌아가기</button></div></div>
     <div class="qr-sheet">${sheet.items.map((i) => `<figure><strong>말씀 보물찾기</strong><img src="${esc(i.image)}" alt="${i.no}번째 조각 QR"><figcaption>${esc(i.code)}</figcaption></figure>`).join('')}</div>`;
 }
-export const gameResult = (v) => (v.game.board ? `<section class="account-panel center"><span class="overline">${GAMES[v.type].name} 결과</span>${v.game.verse ? `<h2>${esc(v.game.verse)}</h2>` : ''}<div class="board">${gameBoard(v.game.board, v.team)}</div></section>` : '');
+export const gameResult = (v) => (GAMES[v.type].result ? GAMES[v.type].result(v) : v.game.board ? `<section class="account-panel center"><span class="overline">${GAMES[v.type].name} 결과</span>${v.game.verse ? `<h2>${esc(v.game.verse)}</h2>` : ''}<div class="board">${gameBoard(v.game.board, v.team)}</div></section>` : '');
 
 // 남은 시간은 서버가 준 값에서 출발해 화면에서만 줄입니다.
 let deadline = 0;

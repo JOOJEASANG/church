@@ -6,7 +6,7 @@ import { GAMES, gameResult, syncClock, drawKey } from '/group/games.js';
 const ENDPOINT = 'https://asia-northeast3-church-399cb.cloudfunctions.net/youthGroup';
 const STORE = 'youthPlay';
 const app = document.getElementById('app');
-const state = { token: '', view: null, drawn: '', timer: null, busy: false, help: false, cell: null, code: '', find: '', order: [] };
+const state = { token: '', view: null, drawn: '', timer: null, busy: false, help: false, cell: null, code: '', find: '', order: [], peek: false };
 // 보물찾기 QR처럼 새 창에서 열어도 이어지도록 이 기기에 참가 정보를 둡니다. 모임이 끝나면 지웁니다.
 const KEEP = 16 * 24 * 60 * 60 * 1000;
 const rooms = () => { try { const all = JSON.parse(localStorage.getItem(STORE)) || {}; return Object.fromEntries(Object.entries(all).filter(([, r]) => r?.token && Date.now() - r.at < KEEP)); } catch { return {}; } };
@@ -69,7 +69,7 @@ function draw(v) {
   state.view = v;
   const head = `<header class="play-head"><span>${esc(v.groupName || '')}</span><strong>${esc(v.title)}</strong></header>`;
   // 나눔을 쓰는 동안에는 폼을 다시 그리지 않고 목록만 바꿉니다.
-  const key = drawKey(v.status === 'share' ? [v.status, v.notesLeft, v.teacherNotes, state.help] : [v, state.cell, state.order]);
+  const key = drawKey(v.status === 'share' ? [v.status, v.notesLeft, v.teacherNotes, state.help] : [v, state.cell, state.order, state.peek]);
   if (key !== state.drawn) {
     state.drawn = key;
     if (v.bingo && v.status === 'lobby') app.innerHTML = head + teamPicker(v);
@@ -160,6 +160,7 @@ async function useFind() {
 }
 app.addEventListener('click', (event) => {
   const room = event.target.closest('[data-room]'), piece = event.target.closest('[data-order]'), move = event.target.closest('[data-act]');
+  if (event.target.closest('[data-peek]')) { state.peek = !state.peek; draw(state.view); return; }
   if (room) { resume(room.dataset.room); return; }
   if (piece) { const c = piece.dataset.order; state.order = state.order.includes(c) ? state.order.filter((x) => x !== c) : [...state.order, c]; draw(state.view); return; }
   if (move) { act(move, () => game({ ...move.dataset, ...(move.dataset.act === 'order' ? { codes: state.order } : {}) })); return; }
@@ -188,8 +189,12 @@ async function resume(code) {
   history.replaceState(null, '', '/play/?code=' + code);
   await poll();
   if (!state.view && state.token) app.innerHTML = '<p class="empty-state">다시 연결하고 있습니다.</p>';
+  if (state.view && state.token) save({ ...load(), title: state.view.title, name: state.view.name });
   if (state.view && state.token && state.find) act(null, useFind);
 }
+// 선생님이 보여준 "다시 연결" QR
+const moved = /^#resume=(guest-[0-9a-f]{18}\.[0-9a-f]{48})$/.exec(location.hash);
+if (moved && linkCode()) { state.code = linkCode(); save({ token: moved[1], title: '', name: '' }); }
 const query = new URL(location.href).searchParams, kept = Object.keys(rooms());
 state.find = (query.get('find') || '').slice(0, 8);
 if (rooms()[linkCode()]) resume(linkCode());

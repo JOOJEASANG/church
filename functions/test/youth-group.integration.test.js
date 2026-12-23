@@ -206,6 +206,27 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     await fails('failed-precondition', () => as(owner, 'gameSheet', { meetingId }));
   });
 
+  test('비밀 천사: 다른 모임과 함께 열림, 늦은 참가 막기, 기기 바꾸기', async () => {
+    const angel = await as(owner, 'createMeeting', gameInput('angel', { days: 7 })), meetingId = angel.id;
+    const tokens = await enter(angel, ['가', '나', '다', '라']);
+    await as(owner, 'advance', { meetingId, step: 'start' });
+    await fails('failed-precondition', () => guest('playJoin', { code: angel.code, name: '늦은이' }));
+    const mafia = await as(owner, 'createMeeting', gameInput('mafia'));
+    assert.equal((await as(owner, 'meeting', { meetingId })).status, 'game', '다른 모임을 열어도 이어집니다');
+    await enter(mafia, ['하나', '둘']);
+    await fails('failed-precondition', () => as(owner, 'advance', { meetingId: mafia.id, step: 'start' }));
+    await as(owner, 'advance', { meetingId: mafia.id, step: 'close' });
+    const list = (await as(owner, 'meeting', { meetingId })).game.list, first = list.find((p) => p.name === '가'), other = list.find((p) => p.name === '나');
+    await fails('permission-denied', () => as(student, 'gameRejoin', { meetingId, id: first.id }));
+    await fails('not-found', () => as(owner, 'gameRejoin', { meetingId: mafia.id, id: first.id }));
+    assert.ok((await as(owner, 'gameRejoin', { meetingId, id: first.id })).image);
+    await fails('unauthenticated', () => guest('playGet', { token: tokens[0] }));
+    await as(owner, 'gameHost', { meetingId, act: 'drop', id: other.id });
+    await fails('unauthenticated', () => guest('playGet', { token: tokens[1] }));
+    assert.ok((await guest('playGame', { token: tokens[2], act: 'done', day: 1 })).view.game.today);
+    await as(owner, 'advance', { meetingId, step: 'close' });
+  });
+
   test('기도: 공개 범위, 함께 기도, 응답 기록', async () => {
     await as(student, 'addPrayer', { groupId: gid, body: '친구와 화해하고 싶어요', visibility: 'group' });
     await as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드리는 기도', visibility: 'teachers' });
