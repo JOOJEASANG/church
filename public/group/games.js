@@ -1,5 +1,5 @@
 // 모임 놀이: 준비 양식, 진행 화면, 학생 화면. 놀이마다 form · host · play 세 조각을 둡니다.
-import { esc, icon, iconLabel } from '/group/ui.js';
+import { esc, optionLetter } from '/group/ui.js';
 
 const field = (label, name, value, attrs = '') => `<label class="field"><span>${label}</span><input class="input" name="${name}" value="${esc(value)}" required ${attrs}></label>`;
 const select = (label, name, options, chosen) => `<label class="field"><span>${label}</span><select class="input" name="${name}">${options.map(([v, t]) => `<option value="${v}"${v === chosen ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
@@ -35,6 +35,13 @@ const NEWS = {
 const news = (g) => (g.news ? `<p class="game-news">${NEWS[g.news.kind](g.news)}</p>` : '');
 const PHASE = { role: '역할을 확인하세요', night: '밤이 되었습니다', day: '아침이 밝았습니다', vote: '투표해주세요', result: '투표 결과' };
 const endCard = (g) => `<h1>${g.win === 'judas' ? '유다 팀이 이겼어요!' : '제자들이 이겼어요!'}</h1>${news(g)}<div class="name-cloud center-cloud">${g.roles.map((r) => `<span class="${r.role === 'judas' ? 'is-judas' : ''}">${esc(r.name)} · ${ROLES[r.role][0]}</span>`).join('')}</div>`;
+
+const battleRows = (rows) => rows.map((r) => `<div class="board-row${r.mine ? ' mine' : ''}"><b>${r.rank}</b><span>${esc(r.name)}${r.mine ? ' (우리)' : ''}</span><strong>${r.score}점</strong></div>`).join('');
+const battlePanel = (g) => `<section class="account-panel"><h2>부서 점수</h2><div class="board">${battleRows(g.rows)}</div></section>`;
+const battleQuestion = (g, live) => `<div class="play-top"><span>${g.idx + 1} / ${g.total}</span><strong>우리 부서 ${g.answered} / ${g.size}명 답변</strong></div><h1 class="play-question">${esc(g.question.question)}</h1>
+  <div class="quiz-options">${g.question.options.map((o, i) => `<${live ? `button type="button" data-act="answer" data-idx="${g.idx}" data-selected="${i}" ${g.selected !== null || g.solution ? 'disabled' : ''}` : 'div'} class="quiz-option${g.solution?.answer === i ? ' correct' : ''}${g.selected === i ? ' chosen' : ''}"><b>${optionLetter(i)}</b><span>${esc(o)}</span></${live ? 'button' : 'div'}>`).join('')}</div>
+  ${g.solution ? `<div class="account-panel solution">${live ? `<strong>${g.selected === g.solution.answer ? '맞혔어요!' : `정답은 ${optionLetter(g.solution.answer)}`}</strong>` : ''}<p>${esc(g.solution.explanation)}</p><small>${esc(g.solution.reference)}</small></div>` : ''}`;
+const battleEnd = (g) => `<h1>${g.rows[0]?.mine ? '우리 부서가 1등이에요!' : '모두 멋지게 해냈어요!'}</h1><p>함께해준 상대 부서에게 박수를 보내주세요.</p>`;
 
 export const GAMES = {
   charades: {
@@ -138,9 +145,35 @@ export const GAMES = {
         + card(`<span class="overline">${g.days}일 중 ${g.day}일째 · 해낸 미션 ${g.count}개</span><h2>${esc(g.mission)}</h2>${g.today ? '<p>오늘 미션을 해냈어요! 내일 또 만나요.</p>' : act('오늘 미션 했어요', { act: 'done', day: g.day })}`)
         + `<p class="helper-note center">이 주소를 즐겨찾기해두면 매일 바로 들어올 수 있어요. <a href="/play/?code=">다른 모임 참여하기</a></p>`;
     }
+  },
+  battle: {
+    name: '부서 대항전', note: '다른 부서와 함께 겨뤄요',
+    form() {
+      const t = talk('부서 대항전', '빌립보서 2:3-4', '다른 부서와 함께해보니 어땠나요? 우리가 서로 응원할 수 있는 방법은 무엇일까요?');
+      return `${t.head}<label class="field"><span>상대가 보내준 대항전 코드 (새로 열 때는 비워두세요)</span><input class="input code-input" name="battleCode" maxlength="6" autocomplete="off" autocapitalize="characters"></label>
+        <fieldset class="check-row battle-new"><legend>새로 여는 부서만 정해요</legend><div class="group-columns">${select('퀴즈 문제 수', 'count', [[5, '5문제'], [10, '10문제'], [15, '15문제']], 10)}${select('난이도', 'difficulty', [['쉬움', '쉬움'], ['전체', '골고루'], ['보통', '보통']], '전체')}</div>
+        ${['부서 구호를 만들어 다 같이 외치기', '요한복음 13장 34절 함께 외우기', '상대 부서를 위해 함께 기도하기'].map((m, i) => field(`현장 미션 ${i + 1}`, 'battle' + i, m, 'minlength="2" maxlength="40"')).join('')}</fieldset>${t.tail}`;
+    },
+    data: (f) => ({ battleCode: f.get('battleCode'), count: f.get('count'), difficulty: f.get('difficulty'), missions: [0, 1, 2].map((i) => f.get('battle' + i)) }),
+    guide: '한 부서가 열고, 나온 대항전 코드를 상대 선생님께 보내주세요. 6개 부서까지 함께할 수 있고, 인원이 달라도 공평하도록 맞힌 비율로 점수를 냅니다. 상대에게는 부서 이름과 점수만 보입니다.',
+    canStart: (m) => m.game.host,
+    lobby: (m) => `<div class="battle-lobby">${m.game.host ? `<p>상대 선생님께 보낼 대항전 코드</p><strong class="host-code">${esc(m.game.code)}</strong><button type="button" class="outline-btn" data-do="copy" data-text="${esc(m.game.code)}">코드 복사</button>` : `<p>${m.game.phase === 'over' ? '상대 부서가 대항전을 마쳤습니다.' : '대항전을 연 선생님이 시작하면 함께 시작됩니다.'}</p>`}
+      ${m.game.groups.map((g) => `<div class="board-row"><b></b><span>${esc(g.name)}${g.mine ? ' (우리)' : ''}</span><strong>${g.size}명</strong></div>`).join('')}</div>`,
+    result: (v) => `<section class="account-panel center"><span class="overline">부서 대항전 결과</span><div class="board">${battleRows(v.game.rows)}</div></section>`,
+    host(g) {
+      const next = (label) => (g.host ? act(label, { act: 'next', phase: g.phase, idx: g.idx }) : '<p class="helper-note">대항전을 연 선생님이 다음으로 넘깁니다.</p>');
+      if (g.phase === 'over') return `<div class="host-grid">${card(battleEnd(g))}${battlePanel(g)}</div>`;
+      if (g.phase === 'mission') return `<div class="host-grid"><section class="account-panel"><h2>현장 미션</h2><p>우리 부서가 해내면 선생님이 눌러주세요. 하나에 50점입니다.</p>${g.missions.map((m, i) => `<div class="request-row"><span>${esc(m.text)}</span>${act(m.done ? '해냈어요 (취소)' : '해냈어요', { act: 'mission', index: i, done: m.done ? '' : 1 }, m.done ? 'outline-btn' : 'primary-btn')}</div>`).join('')}<div class="group-actions">${next('대항전 마치기')}</div></section>${battlePanel(g)}</div>`;
+      return `<div class="host-grid quiz"><section>${battleQuestion(g, false)}<div class="group-actions">${next(g.phase === 'quiz' ? '정답 보기' : g.idx + 1 >= g.total ? '현장 미션으로' : '다음 문제')}</div></section>${battlePanel(g)}</div>`;
+    },
+    play(v) {
+      const g = v.game;
+      if (g.phase === 'over') return card(battleEnd(g)) + battlePanel(g);
+      if (g.phase === 'mission') return card(`<h1>현장 미션!</h1><p>다 함께 해내고 선생님께 확인받으세요. 하나에 50점이에요.</p><ul class="found-list">${g.missions.map((m) => `<li><span>${esc(m.text)}</span><small>${m.done ? '완료' : ''}</small></li>`).join('')}</ul>`) + battlePanel(g);
+      return `${battleQuestion(g, true)}${g.solution ? battlePanel(g) : `<p class="helper-note center">${g.selected === null ? '우리 부서가 많이 맞힐수록 점수가 높아요.' : '답을 보냈어요. 정답을 기다려주세요.'}</p>`}`;
+    }
   }
 };
-export const gameForm = (type) => GAMES[type].form();
 export function sheetHtml(sheet) {
   return `<div class="page-intro no-print"><h1>숨길 QR</h1><p>인쇄해서 오려 숨겨주세요. 순서 번호는 선생님 확인용이라 QR에는 적지 않았습니다.</p><div class="group-actions"><button type="button" class="primary-btn" data-do="print">인쇄하기</button><button type="button" class="outline-btn" data-do="backToMeeting">모임으로 돌아가기</button></div></div>
     <div class="qr-sheet">${sheet.items.map((i) => `<figure><strong>말씀 보물찾기</strong><img src="${esc(i.image)}" alt="${i.no}번째 조각 QR"><figcaption>${esc(i.code)}</figcaption></figure>`).join('')}</div>`;
