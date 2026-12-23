@@ -268,4 +268,4 @@ exports.bibleQuizV2 = onCall({ cors: true }, async (request) => {
   }
 });
 exports._testing = { shuffleOptions };
-exports._room = { roomCreate, roomById, roomJoin, roomStart, roomAnswer, roomNext, publicQuestion, people };
+exports._room = { roomCreate, roomById, roomJoin, roomStart, roomAnswer, roomNext, publicQuestion, people, selectQuestions };

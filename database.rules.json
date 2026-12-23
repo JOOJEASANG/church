@@ -576,6 +576,14 @@
       ".read": false,
       ".write": false
     },
+    "youthBattles": {
+      ".read": false,
+      ".write": false
+    },
+    "youthBattleCodes": {
+      ".read": false,
+      ".write": false
+    },
     "youthNotes": {
       ".read": false,
       ".write": false

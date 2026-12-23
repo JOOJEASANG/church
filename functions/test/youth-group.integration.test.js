@@ -227,6 +227,49 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     await as(owner, 'advance', { meetingId, step: 'close' });
   });
 
+  test('부서 대항전: 두 부서, 비율 점수, 미션, 정보 분리, 정리', async () => {
+    const other = (await as(outsider, 'createGroup', { name: '이웃 고등부', dept: '고등부', displayName: '이쌤' })).id;
+    const input = gameInput('battle', { count: 5, difficulty: '쉬움', missions: ['구호 외치기', '말씀 외우기', '함께 기도하기'] });
+    await fails('invalid-argument', () => as(owner, 'createMeeting', { ...input, missions: ['하나'] }));
+    const home = await as(owner, 'createMeeting', input), code = home.game.code;
+    await fails('already-exists', () => as(owner, 'createMeeting', { ...input, battleCode: code }));
+    assert.equal((await as(owner, 'meeting', { meetingId: home.id })).status, 'lobby', '잘못된 참가로 열린 모임이 닫히지 않습니다');
+    await fails('not-found', () => as(outsider, 'createMeeting', { ...input, groupId: other, battleCode: 'ZZZZZZ' }));
+    const away = await as(outsider, 'createMeeting', { ...input, groupId: other, battleCode: code.toLowerCase() });
+    const ours = await enter(home, ['가', '나']);
+    await fails('failed-precondition', () => as(owner, 'advance', { meetingId: home.id, step: 'start' }));
+    const theirs = await enter(away, ['비밀별명']);
+    await fails('permission-denied', () => as(outsider, 'advance', { meetingId: away.id, step: 'start' }));
+    let host = await as(owner, 'advance', { meetingId: home.id, step: 'start' });
+    assert.equal((await as(outsider, 'meeting', { meetingId: away.id })).status, 'game');
+    const { battle: bid } = (await db.ref(`youthMeetings/${home.id}/game`).get()).val();
+    const right = async (i) => (await db.ref(`youthBattles/${bid}/questions/${i}/answer`).get()).val();
+    const answer = (token, idx, selected) => guest('playGame', { token, act: 'answer', idx, selected });
+    const first = await right(0);
+    assert.equal((await answer(ours[0], 0, first)).view.game.solution, null);
+    await fails('already-exists', () => answer(ours[0], 0, first));
+    await Promise.all([answer(ours[1], 0, (first + 1) % 4), answer(theirs[0], 0, first)]);
+    await fails('permission-denied', () => as(outsider, 'gameHost', { meetingId: away.id, act: 'next', phase: 'quiz', idx: 0 }));
+    const next = () => as(owner, 'gameHost', { meetingId: home.id, act: 'next', phase: host.game.phase, idx: host.game.idx });
+    const twice = await Promise.all([next(), next()]);
+    host = await as(owner, 'meeting', { meetingId: home.id });
+    assert.ok(twice.length && host.game.phase === 'answer');
+    assert.deepEqual(host.game.rows.map((r) => [r.name, r.score]), [['이웃 고등부', 100], ['우리 중등부', 50]]);
+    assert.ok(!JSON.stringify(host).includes('비밀별명') && !JSON.stringify((await guest('playGet', { token: ours[0] })).view).includes('비밀별명'), '다른 부서의 별명은 보이지 않습니다');
+    await fails('failed-precondition', () => answer(ours[0], 1, 0));
+    while (host.game.phase !== 'mission') host = await next();
+    host = await as(owner, 'gameHost', { meetingId: home.id, act: 'mission', index: 0, done: '1' });
+    host = await as(owner, 'gameHost', { meetingId: home.id, act: 'mission', index: 1, done: '1' });
+    assert.equal(host.game.rows[0].name, '우리 중등부');
+    await as(owner, 'advance', { meetingId: home.id, step: 'close' });
+    assert.equal((await guest('playGet', { token: theirs[0] })).view.game.phase, 'over', '연 부서가 마쳐도 상대는 결과를 봅니다');
+    await as(outsider, 'advance', { meetingId: away.id, step: 'share' });
+    await guest('playNote', { token: theirs[0], body: '즐거웠어요' });
+    await as(outsider, 'advance', { meetingId: away.id, step: 'close' });
+    for (const path of [`youthBattles/${bid}`, `youthBattleCodes/${code}`]) assert.equal((await db.ref(path).get()).exists(), false);
+    await as(outsider, 'deleteGroup', { groupId: other, confirm: '이웃 고등부' });
+  });
+
   test('기도: 공개 범위, 함께 기도, 응답 기록', async () => {
     await as(student, 'addPrayer', { groupId: gid, body: '친구와 화해하고 싶어요', visibility: 'group' });
     await as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드리는 기도', visibility: 'teachers' });
