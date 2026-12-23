@@ -156,6 +156,56 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     assert.equal((await db.ref('youthGuests').orderByChild('meetingId').equalTo(meetingId).get()).exists(), false);
   });
 
+  const gameInput = (type, extra) => ({ groupId: gid, title: '함께 놀기', passage: '시편 119:105', question: '말씀이 빛이 된 적이 있나요?', type, ...extra });
+  const enter = async (host, names) => (await Promise.all(names.map((name) => guest('playJoin', { code: host.code, name })))).map((j) => j.token);
+
+  test('놀이 공통: 동시 참가, 조 바꾸기, 권한, 정리', async () => {
+    const input = gameInput('charades', { teams: 2, rounds: 1, seconds: 60, packs: ['인물'] });
+    await fails('permission-denied', () => as(student, 'createMeeting', input));
+    let host = await as(owner, 'createMeeting', input);
+    const meetingId = host.id, go = (step) => as(owner, 'advance', { meetingId, step });
+    await fails('failed-precondition', () => go('start'));
+    const tokens = await enter(host, ['가', '나', '다', '라']);
+    host = await as(owner, 'meeting', { meetingId });
+    assert.deepEqual(host.game.teams.map((t) => t.names.length), [2, 2]);
+    await fails('failed-precondition', () => guest('playGame', { token: tokens[0], act: 'claim' }));
+    for (const team of [0, 3, 'x', undefined]) await fails('invalid-argument', () => guest('playTeam', { token: tokens[0], team }));
+    for (const token of tokens) await guest('playTeam', { token, team: 1 });
+    await Promise.all([go('start'), go('start')]);
+    await fails('failed-precondition', () => guest('playMission', { token: tokens[0], cell: 0 }));
+    const claims = await Promise.allSettled(tokens.map((token) => guest('playGame', { token, act: 'claim' })));
+    assert.equal(claims.filter((c) => c.status === 'fulfilled').length, 1, '동시에 눌러도 한 명만');
+    const actor = tokens[claims.findIndex((c) => c.status === 'fulfilled')];
+    const seen = (await guest('playGame', { token: actor, act: 'begin' })).view;
+    assert.ok(seen.game.turn.word);
+    assert.ok(!JSON.stringify(await as(owner, 'meeting', { meetingId })).includes(seen.game.turn.word), '큰 화면에는 낱말이 없습니다');
+    await guest('playGame', { token: actor, act: 'hit', cursor: seen.game.turn.cursor });
+    await fails('permission-denied', () => as(student, 'gameHost', { meetingId, act: 'next', no: 1 }));
+    host = await as(second, 'gameHost', { meetingId, act: 'next', no: 1 });
+    assert.equal(host.game.turn.phase, 'over');
+    await go('share');
+    assert.equal((await guest('playGet', { token: actor })).view.game.board[0].text, '1개');
+    await go('close');
+    assert.equal((await db.ref(`youthMeetings/${meetingId}/game`).get()).exists(), false);
+    assert.equal((await db.ref('youthGuests').orderByChild('meetingId').equalTo(meetingId).get()).exists(), false);
+  });
+
+  test('보물찾기: QR 인쇄와 조각 찾기', async () => {
+    const host = await as(owner, 'createMeeting', gameInput('treasure', { teams: 2, count: 3, verse: '주의 말씀은 내 발에 등이요 내 길에 빛이니이다' }));
+    const meetingId = host.id, [token] = await enter(host, ['하늘']);
+    await fails('permission-denied', () => as(student, 'gameSheet', { meetingId }));
+    const sheet = await as(owner, 'gameSheet', { meetingId });
+    assert.equal(sheet.items.length, 3);
+    assert.ok(sheet.items.every((i) => i.image.startsWith('data:image/png') && !i.text));
+    await as(owner, 'advance', { meetingId, step: 'start' });
+    const found = await Promise.all(sheet.items.map((i) => guest('playGame', { token, act: 'find', code: i.code })));
+    assert.equal((await guest('playGet', { token })).view.game.found.length, 3, '동시에 찾아도 빠지지 않습니다');
+    assert.ok(found.length);
+    assert.equal((await guest('playGame', { token, act: 'order', codes: sheet.items.map((i) => i.code) })).view.game.solved, true);
+    await as(owner, 'advance', { meetingId, step: 'close' });
+    await fails('failed-precondition', () => as(owner, 'gameSheet', { meetingId }));
+  });
+
   test('기도: 공개 범위, 함께 기도, 응답 기록', async () => {
     await as(student, 'addPrayer', { groupId: gid, body: '친구와 화해하고 싶어요', visibility: 'group' });
     await as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드리는 기도', visibility: 'teachers' });

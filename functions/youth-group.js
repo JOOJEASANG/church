@@ -7,6 +7,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getDatabase } = require('firebase-admin/database');
 const quiz = require('./bible-quiz-v2.js')._room;
 const bingo = require('./youth-bingo.js');
+const { gameOf } = require('./games/index.js');
 const { member, quota, personalContact } = require('./community-hub.js')._shared;
 
 const DEPTS = ['중등부', '고등부', '청년부', '연합'];
@@ -120,7 +121,7 @@ async function closeMeeting(mid, meeting) {
   await collectLive(updates, mid, meeting);
   Object.assign(updates, {
     [`youthMeetings/${mid}/status`]: 'closed', [`youthMeetings/${mid}/closedAt`]: Date.now(),
-    [`youthMeetings/${mid}/code`]: null, [`youthMeetings/${mid}/bingo`]: null, [`youthMeetings/${mid}/quizRoomId`]: null, [`youthMeetings/${mid}/quizCode`]: null
+    [`youthMeetings/${mid}/code`]: null, [`youthMeetings/${mid}/bingo`]: null, [`youthMeetings/${mid}/game`]: null, [`youthMeetings/${mid}/quizRoomId`]: null, [`youthMeetings/${mid}/quizCode`]: null
   });
   await ref('/').update(updates);
 }
@@ -168,8 +169,38 @@ async function hostView(uid, mid) {
     type: meeting.type || 'quiz',
     quiz: state ? { ...state, board: state.board.map((p) => ({ name: p.name, score: p.score })) } : null,
     bingo: meeting.bingo ? { missions: meeting.bingo.missions, teams: bingo.teams(meeting.bingo), requests: bingo.requests(meeting.bingo) } : null,
+    game: meeting.game ? { ...gameOf(meeting.type).host(meeting.game, Date.now(), meeting.status), ...hostPeople(meeting) } : null,
     notes: await notes(mid, true)
   };
+}
+/** 놀이 상태를 한 번에 바꿉니다. 여러 명이 동시에 눌러도 순서대로 처리됩니다. */
+async function changeGame(mid, change) {
+  let problem = null;
+  const result = await ref(`youthMeetings/${mid}/game`).transaction((now) => {
+    problem = null;
+    if (!now) return now;
+    try { return change(now); } catch (error) { problem = error; return undefined; }
+  }, undefined, false);
+  if (problem) throw problem;
+  if (!result.snapshot.exists()) bad('이미 끝난 모임입니다.', 'failed-precondition');
+}
+function hostPeople(meeting) {
+  const list = Object.values(obj(meeting.game.players));
+  const teams = Array.from({ length: Number(meeting.game.teams) || 0 }, (_, i) => ({ no: i + 1, names: list.filter((p) => p.team === i + 1).map((p) => p.name) }));
+  return { people: list.map((p) => p.name), teams };
+}
+async function gameHost(uid, d) {
+  const mid = id(d.meetingId);
+  const { meeting } = await meetingForTeacher(uid, mid), game = gameOf(meeting.type);
+  if (!game || meeting.status !== 'game') bad('놀이를 진행하는 중에만 할 수 있습니다.', 'failed-precondition');
+  await changeGame(mid, (now) => game.hostAct(now, d, Date.now()));
+  return hostView(uid, mid);
+}
+async function gameSheet(uid, d) {
+  const { meeting } = await meetingForTeacher(uid, d.meetingId), game = gameOf(meeting.type);
+  if (!game?.sheet || !meeting.game) bad('인쇄할 QR이 없습니다.', 'failed-precondition');
+  return { title: meeting.title, items: await Promise.all(game.sheet(meeting.game).map(async (item) => ({ ...item,
+    image: await QRCode.toDataURL(`${PLAY_URL}?code=${meeting.code}&find=${item.code}`, { width: 420, margin: 2, errorCorrectionLevel: 'M' }) }))) };
 }
 async function advance(uid, d) {
   const mid = id(d.meetingId);
@@ -181,6 +212,17 @@ async function advance(uid, d) {
     if (step === 'start') {
       if (!bingo.players(meeting.bingo).length) bad('참가자가 들어온 뒤 시작해주세요.', 'failed-precondition');
       if (meeting.status === 'lobby') await ref(`youthMeetings/${mid}/status`).set('bingo');
+    } else if (step === 'share') await ref(`youthMeetings/${mid}/status`).set('share');
+    else bad('지원하지 않는 진행 단계입니다.');
+    return hostView(uid, mid);
+  }
+  const game = gameOf(meeting.type);
+  if (game) {
+    if (step === 'start') {
+      if (meeting.status !== 'lobby') return hostView(uid, mid);
+      if (Object.keys(obj(meeting.game.players)).length < (game.min || 1)) bad(game.min ? `${game.min}명 이상 들어온 뒤 시작해주세요.` : '참가자가 들어온 뒤 시작해주세요.', 'failed-precondition');
+      const claim = await ref(`youthMeetings/${mid}/status`).transaction((now) => (now === 'lobby' || now === null ? 'game' : undefined), undefined, false);
+      if (claim.committed) await changeGame(mid, (now) => game.start(now, Date.now()));
     } else if (step === 'share') await ref(`youthMeetings/${mid}/status`).set('share');
     else bad('지원하지 않는 진행 단계입니다.');
     return hostView(uid, mid);
@@ -257,6 +299,8 @@ async function playJoin(d) {
   if (meeting.type === 'bingo') {
     await ref(`youthMeetings/${mid}/bingo/players`).transaction(
       (now) => ({ ...obj(now), [guestId]: { name, team: bingo.smallestTeam(now, Number(meeting.bingo.teams)) } }), undefined, false);
+  } else if (gameOf(meeting.type)) {
+    await changeGame(mid, (now) => ({ ...now, players: { ...now.players, [guestId]: { name, ...(now.teams ? { team: bingo.smallestTeam(now.players, Number(now.teams)) } : {}) } } }));
   } else await quiz.roomJoin({ uid: guestId, name }, { roomId: meeting.quizRoomId });
   return { token: `${guestId}.${secret}`, view: await playView(guestId, { meetingId: mid, name, notes: 0 }) };
 }
@@ -272,6 +316,7 @@ async function playView(guestId, guest) {
   if (meeting.status === 'closed') return { status: 'closed', title: meeting.title };
   const [room, group] = await Promise.all([liveRoom(meeting), read(`youthGroups/${meeting.groupId}`)]);
   if (meeting.type === 'bingo') return bingoView(guestId, guest, meeting, group);
+  if (gameOf(meeting.type)) return gameView(guestId, guest, meeting, group);
   const state = quizState(meeting, room);
   const rank = state.board.findIndex((p) => p.uid === guestId);
   const me = room.participants?.[guestId] || {};
@@ -296,6 +341,23 @@ async function bingoView(guestId, guest, meeting, group) {
     bingo: { team, teams: list, missions: meeting.status === 'lobby' ? [] : meeting.bingo.missions } };
   return meeting.status === 'share' ? { ...view, ...await shareView(guest, meeting, group) } : view;
 }
+async function gameView(guestId, guest, meeting, group) {
+  const s = meeting.game, list = Object.values(obj(s.players)), team = s.players?.[guestId]?.team || 0;
+  const view = { type: meeting.type, status: meeting.status, title: meeting.title, groupName: group?.name || '', name: guest.name, players: list.length,
+    team, teams: Array.from({ length: Number(s.teams) || 0 }, (_, i) => ({ no: i + 1, size: list.filter((p) => p.team === i + 1).length })),
+    game: meeting.status === 'lobby' ? null : gameOf(meeting.type).play(s, guestId, Date.now(), meeting.status) };
+  return meeting.status === 'share' ? { ...view, ...await shareView(guest, meeting, group) } : view;
+}
+async function playGame(d) {
+  const { guestId, guest } = await guestFrom(d.token);
+  const meeting = await meetingById(guest.meetingId), game = gameOf(meeting.type);
+  if (!game || meeting.status !== 'game') bad(meeting.status === 'lobby' ? '선생님이 시작하면 할 수 있어요.' : '놀이가 끝났습니다.', 'failed-precondition');
+  await changeGame(guest.meetingId, (now) => {
+    if (!now.players?.[guestId]) bad('다시 참가해주세요.', 'failed-precondition');
+    return game.playAct(now, guestId, d, Date.now());
+  });
+  return { view: await playView(guestId, guest) };
+}
 async function bingoGuest(d) {
   const { guestId, guest } = await guestFrom(d.token);
   const meeting = await meetingById(guest.meetingId);
@@ -303,6 +365,14 @@ async function bingoGuest(d) {
   return { guestId, guest, meeting, path: `youthMeetings/${guest.meetingId}/bingo` };
 }
 async function playTeam(d) {
+  const { guestId: gid, guest: who } = await guestFrom(d.token), mine = await meetingById(who.meetingId);
+  if (gameOf(mine.type)) {
+    if (!mine.game?.teams || !['lobby', 'game'].includes(mine.status)) bad('지금은 할 수 없습니다.', 'failed-precondition');
+    const team = Number(d.team);
+    if (!Number.isInteger(team) || team < 1 || team > Number(mine.game.teams)) bad('조를 다시 선택해주세요.');
+    await changeGame(who.meetingId, (now) => ({ ...now, players: { ...now.players, [gid]: { ...now.players[gid], team } } }));
+    return { view: await playView(gid, who) };
+  }
   const { guestId, guest, meeting, path } = await bingoGuest(d);
   await ref(`${path}/players/${guestId}/team`).set(teamNo(d.team, meeting));
   return { view: await playView(guestId, guest) };
@@ -356,7 +426,7 @@ async function groupView(uid, groupId) {
   });
   meetingSnap.forEach((child) => {
     const m = child.val();
-    meetings.push({ id: child.key, title: m.title, passage: m.passage, question: m.question, createdAt: m.createdAt,
+    meetings.push({ id: child.key, type: m.type || 'quiz', title: m.title, passage: m.passage, question: m.question, createdAt: m.createdAt,
       status: m.expiresAt < Date.now() ? 'closed' : m.status, code: m.status === 'closed' ? '' : m.code || '' });
   });
   const recent = meetings.sort((a, b) => b.createdAt - a.createdAt).slice(0, 10);
@@ -443,7 +513,8 @@ async function memberAction(m, action, d) {
     case 'createMeeting': {
       const { gid } = await groupFor(uid, d.groupId, true);
       const title = text(d.title, 2, 40, '모임 제목'), passage = text(d.passage, 2, 60, '말씀'), question = text(d.question, 5, 200, '나눔 질문');
-      const isBingo = d.type === 'bingo';
+      const isBingo = d.type === 'bingo', game = gameOf(d.type);
+      const gameState = game ? game.create(d, text) : null;
       let board = null;
       if (isBingo) {
         if (!Array.isArray(d.missions) || d.missions.length !== bingo.SIZE) bad(`미션 ${bingo.SIZE}개를 모두 적어주세요.`);
@@ -457,13 +528,13 @@ async function memberAction(m, action, d) {
       const stale = [];
       open.forEach((child) => { if (child.val().status !== 'closed') stale.push([child.key, child.val()]); });
       for (const [mid, meeting] of stale) await closeMeeting(mid, meeting);
-      const room = isBingo ? null : await quiz.roomCreate({ uid, name: m.nickname }, { ...obj(d.quiz), title });
+      const room = isBingo || game ? null : await quiz.roomCreate({ uid, name: m.nickname }, { ...obj(d.quiz), title });
       // 진행하는 교사는 순위에 넣지 않습니다.
       if (room) await ref(`quizV2CompetitionRooms/${room.roomId}/participants/${uid}`).remove();
-      const mid = ref('youthMeetings').push().key, now = Date.now(), expiresAt = now + MEETING_MS;
+      const mid = ref('youthMeetings').push().key, now = Date.now(), expiresAt = now + MEETING_MS * (game?.days || 1);
       const code = await claimCode('youthMeetingCodes', 6, { meetingId: mid, expiresAt });
       await ref(`youthMeetings/${mid}`).set({ groupId: gid, hostUid: uid, title, passage, question, status: 'lobby', code,
-        ...(room ? { quizRoomId: room.roomId, quizCode: room.code, revealed: -1 } : { type: 'bingo', bingo: board }), createdAt: now, expiresAt });
+        ...(room ? { quizRoomId: room.roomId, quizCode: room.code, revealed: -1 } : game ? { type: d.type, game: gameState } : { type: 'bingo', bingo: board }), createdAt: now, expiresAt });
       return hostView(uid, mid);
     }
     case 'meeting': return hostView(uid, id(d.meetingId));
@@ -475,6 +546,8 @@ async function memberAction(m, action, d) {
     }
     case 'advance': return advance(uid, d);
     case 'bingoMark': return bingoMark(uid, d);
+    case 'gameHost': return gameHost(uid, d);
+    case 'gameSheet': return gameSheet(uid, d);
     case 'deleteNote': {
       await meetingForTeacher(uid, d.meetingId);
       await ref(`youthNotes/${id(d.meetingId)}/${id(d.noteId)}`).remove();
@@ -513,6 +586,7 @@ async function handle(request) {
     case 'playAnswer': return playAnswer(d);
     case 'playNote': return playNote(d);
     case 'playTeam': return playTeam(d);
+    case 'playGame': return playGame(d);
     case 'playMission': return playMission(d);
     default: return memberAction(await member(request), action, d);
   }
