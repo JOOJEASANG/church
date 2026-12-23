@@ -57,3 +57,73 @@ test('보물찾기: 나누기, 조각 찾기, 순서 맞추기', () => {
   assert.equal(g.play(s, 'p1', 12, 'game').verse, verse);
   assert.deepEqual(g.host(s).board.map((b) => [b.rank, b.done]), [[1, true], [2, false]]);
 });
+
+test('성경 마피아: 역할, 밤, 투표, 승패', () => {
+  const g = gameOf('mafia');
+  const make = (n) => g.start({ players: people(...Array(n).fill(0)) });
+  for (const [n, spies] of [[5, 1], [8, 2], [12, 3], [30, 4]]) {
+    const roles = Object.values(make(n).players).map((p) => p.role), count = (r) => roles.filter((x) => x === r).length;
+    assert.deepEqual([count('judas'), count('nathan'), count('samaritan')], [spies, 1, 1]);
+  }
+  let s = make(8);
+  const by = (role) => Object.keys(s.players).filter((id) => s.players[id].role === role);
+  const [j1, j2] = by('judas'), [n] = by('nathan'), [m] = by('samaritan'), [a, b, c, e] = by('disciple');
+  const next = () => { s = g.hostAct(s, { act: 'next', phase: s.phase, day: s.day }); };
+  const choose = (me, id) => { s = g.playAct(s, me, { act: 'choose', phase: s.phase, id }); };
+  assert.ok(!JSON.stringify(g.host(s)).includes('judas'), '큰 화면에 역할이 나오지 않습니다');
+  assert.deepEqual(g.play(s, j1).me.friends, [s.players[j2].name]);
+  assert.equal(g.play(s, a).me.friends, undefined);
+  code('failed-precondition', () => choose(j1, a));
+  next();
+  code('invalid-argument', () => choose(j1, j1));
+  code('invalid-argument', () => choose(j1, 'constructor'));
+  assert.ok(Object.keys(s.players).every((id) => g.play(s, id).me.choices.length === 8), '목록 길이로 역할이 드러나지 않습니다');
+  choose(j1, a); choose(j2, a); choose(m, a); choose(n, j1); choose(b, c);
+  assert.deepEqual(g.play(s, n).me.check, { name: s.players[j1].name, judas: true });
+  assert.equal(g.play(s, b).me.check, undefined);
+  assert.ok(!JSON.stringify(g.play(s, b)).includes('"judas":true'));
+  code('failed-precondition', () => choose(n, j2));
+  const before = s; next();
+  assert.equal(s.news.kind, 'saved');
+  assert.equal(g.hostAct(s, { act: 'next', phase: before.phase, day: before.day }), s, '두 번 눌러도 한 단계만');
+  next();
+  code('invalid-argument', () => choose(a, a));
+  choose(a, j1); choose(b, j2); next();
+  assert.equal(s.news.kind, 'tie');
+  next(); choose(j1, a); next();
+  assert.equal(s.players[a].out, true);
+  next(); code('failed-precondition', () => choose(a, j1));
+  choose(b, j1); choose(c, j1); choose(e, j1); choose(j1, b); next();
+  assert.deepEqual([s.news.kind, s.news.judas, s.phase], ['voted', true, 'result']);
+  next(); next(); next(); choose(b, j2); next();
+  assert.deepEqual([s.phase, s.win], ['over', 'disciples']);
+  assert.equal(g.host(s).roles.length, 8);
+  s = g.hostAct(s, { act: 'again' });
+  assert.ok(s.phase === 'role' && Object.values(s.players).every((p) => p.role && !p.out));
+  // 유다가 절반이 되면 유다의 승리
+  s = make(5); const spy = by('judas')[0];
+  for (const id of Object.keys(s.players).filter((x) => x !== spy).slice(0, 3)) { while (s.phase !== 'night') next(); choose(spy, id); next(); if (s.phase === 'over') break; }
+  assert.equal(s.win, 'judas');
+});
+
+test('비밀 천사: 짝, 날짜, 공개, 빠진 사람', () => {
+  const g = gameOf('angel'), t0 = Date.UTC(2026, 11, 23, 14, 0); // 한국 시간 밤 11시
+  code('invalid-argument', () => g.create({ days: 30 }));
+  let s = g.start({ ...g.create({ days: 3 }), players: people(0, 0, 0, 0) }, t0);
+  const ids = Object.keys(s.players);
+  assert.equal(new Set(ids.map((id) => s.players[id].to)).size, 4);
+  assert.ok(ids.every((id) => s.players[id].to !== id));
+  assert.equal(g.play(s, 'p1', t0).day, 1);
+  assert.equal(g.play(s, 'p1', t0 + 2 * 3600000).day, 2, '한국 시간 자정에 바뀝니다');
+  assert.equal(g.play(s, 'p1', t0 + 30 * 86400000).day, 3);
+  assert.equal(g.play(s, 'p1', t0).from, undefined);
+  s = g.playAct(s, 'p1', { act: 'done', day: 1 }, t0);
+  assert.equal(g.playAct(s, 'p1', { act: 'done', day: 1 }, t0).players.p1.done.d1, true);
+  code('failed-precondition', () => g.playAct(s, 'p1', { act: 'done', day: 1 }, t0 + 2 * 3600000));
+  s = g.hostAct(s, { act: 'drop', id: 'p2' });
+  assert.equal(Object.keys(s.players).length, 3);
+  assert.ok(Object.entries(s.players).every(([id, p]) => p.to !== id && s.players[p.to]));
+  code('failed-precondition', () => g.hostAct(s, { act: 'drop', id: 'p1' }));
+  s = g.hostAct(s, { act: 'reveal' });
+  assert.ok(g.play(s, 'p1', t0).from);
+});

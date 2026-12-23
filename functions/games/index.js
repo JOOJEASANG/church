@@ -3,7 +3,9 @@
  * 저장·권한·참가자 관리는 youth-group.js가 맡습니다. */
 const GAMES = {
   charades: require('./charades.js'),
-  treasure: require('./treasure.js')
+  treasure: require('./treasure.js'),
+  mafia: require('./mafia.js'),
+  angel: require('./angel.js')
 };
 const gameOf = (type) => (typeof type === 'string' && Object.hasOwn(GAMES, type) ? GAMES[type] : null);
 module.exports = { gameOf };
