@@ -8,6 +8,7 @@ const { getStorage } = require('firebase-admin/storage');
 const QRCode = require('qrcode');
 const crypto = require('node:crypto');
 
+const READY = require('./escape-ready');
 const MAX_STEPS = 30;
 const MAX_MEMBERS = 12;
 const RUN_MS = 72 * 60 * 60 * 1000;
@@ -77,6 +78,7 @@ function validateSteps(steps, uid, gameId, allowIncomplete = false) {
 }
 async function getGame(id) {
   validId(id);
+  if (Object.hasOwn(READY, id)) return READY[id];
   const snap = await getDatabase().ref('escapeGames/' + id).get();
   if (!snap.exists()) error('not-found', '방탈출을 찾을 수 없습니다.');
   return snap.val();
@@ -197,7 +199,7 @@ async function handleEscapeRoom(request) {
       const entries = [];
       snap.forEach(child => { const r = child.val(); if (r.steps && r.steps.length) entries.push(publicRoom(child.key, r)); });
       entries.sort((a, b) => b.updatedAt - a.updatedAt);
-      return { rooms: entries };
+      return { rooms: [...entries, ...Object.entries(READY).map(([id, r]) => publicRoom(id, r))] };
     }
     case 'editorGet': {
       const id = validId(d.roomId);
@@ -224,6 +226,7 @@ async function handleEscapeRoom(request) {
     }
     case 'delete': {
       const id = validId(d.roomId);
+      if (Object.hasOwn(READY, id)) error('failed-precondition', '사이트에서 제공하는 작품은 지울 수 없습니다.');
       const game = await getGame(id);
       if (game.authorUid !== user.uid && !user.isAdmin) error('permission-denied', '본인 작품만 삭제할 수 있습니다.');
       if (game.published && !user.isAdmin) error('failed-precondition', '공개 중인 작품은 먼저 비공개로 전환해주세요.');
@@ -253,6 +256,7 @@ async function handleEscapeRoom(request) {
       if (!user.isAdmin) error('permission-denied', '관리자만 사용할 수 있습니다.');
       if (typeof d.hidden !== 'boolean') error('invalid-argument', '처리 상태가 올바르지 않습니다.');
       const id = validId(d.roomId);
+      if (Object.hasOwn(READY, id)) error('failed-precondition', '사이트에서 제공하는 작품은 숨길 수 없습니다.');
       const game = await getGame(id);
       if (d.hidden ? !game.published : !game.hiddenByAdmin) error('failed-precondition', '이미 처리되었거나 공개되지 않은 작품입니다.');
       // 숨긴 동안 제작자가 비워 둔 문제가 있으면 다시 공개하지 않습니다.

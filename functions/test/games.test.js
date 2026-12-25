@@ -58,7 +58,7 @@ test('보물찾기: 나누기, 조각 찾기, 순서 맞추기', () => {
   assert.deepEqual(g.host(s).board.map((b) => [b.rank, b.done]), [[1, true], [2, false]]);
 });
 
-test('성경 마피아: 역할, 밤, 투표, 승패', () => {
+test('가룟 유다를 찾아라: 역할, 밤, 투표, 승패', () => {
   const g = gameOf('mafia');
   const make = (n) => g.start({ players: people(...Array(n).fill(0)) });
   for (const [n, spies] of [[5, 1], [8, 2], [12, 3], [30, 4]]) {
@@ -126,4 +126,16 @@ test('비밀 천사: 짝, 날짜, 공개, 빠진 사람', () => {
   code('failed-precondition', () => g.hostAct(s, { act: 'drop', id: 'p1' }));
   s = g.hostAct(s, { act: 'reveal' });
   assert.ok(g.play(s, 'p1', t0).from);
+});
+
+test('이야기와 미션 묶음: 고른 것이 이어지고 잘못된 값은 기본으로', () => {
+  const m = gameOf('mafia'), a = gameOf('angel'), people5 = people(0, 0, 0, 0, 0);
+  let s = m.start({ ...m.create({ story: 'achan' }), players: people5 });
+  assert.equal(m.host(s).story, 'achan');
+  s = m.hostAct({ ...s, phase: 'over' }, { act: 'again' });
+  assert.equal(m.host(s).story, 'achan', '한 판 더 해도 같은 이야기');
+  assert.equal(m.create({ story: 'constructor' }).story, 'supper');
+  const mission = (pack) => a.play(a.start({ ...a.create({ days: 3, pack }), players: people5 }, 1000), 'p1', 1000).mission;
+  assert.notEqual(mission('prayer'), mission('friend'));
+  assert.equal(mission('constructor'), mission('friend'));
 });

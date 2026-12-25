@@ -132,6 +132,34 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
       await Promise.allSettled([writer,other].map(uid=>auth.deleteUser(uid)));
     }
   });
+  test('오늘의 나눔: 하루 한 줄, 아멘, 신고, 삭제', async()=>{
+    const today=_testing.dateKey(),id='daily-'+today,seen=(await _testing.callable({data:{action:'daily'}})).items.length;
+    await req(ids[1],'dailyWrite',{body:'가족과 함께 예배드려서 감사해요',date:today});
+    await shouldFail('already-exists',()=>req(ids[1],'dailyWrite',{body:'한 번 더',date:today}));
+    await shouldFail('failed-precondition',()=>req(ids[2],'dailyWrite',{body:'지난 날에 쓰기',date:'2020-01-01'}));
+    await shouldFail('invalid-argument',()=>req(ids[2],'dailyWrite',{body:'010-1234-5678',date:today}));
+    await shouldFail('invalid-argument',()=>req(ids[2],'daily',{date:'2020-01-01'}));
+    await shouldFail('unauthenticated',()=>_testing.callable({data:{action:'dailyWrite',body:'손님',date:today}}));
+    const mine=(await req(ids[1],'daily')).items.find(x=>x.mine),commentId=mine.id;
+    await shouldFail('invalid-argument',()=>req(ids[1],'amen',{id,commentId}));
+    await req(ids[2],'amen',{id,commentId});await req(ids[2],'amen',{id,commentId});
+    const view=(await req(ids[2],'daily')).items.find(x=>x.id===commentId);
+    assert.deepEqual([view.amens,view.amened,view.mine],[1,true,false]);
+    await req(ids[2],'amen',{id,commentId,on:false});
+    const guest=await _testing.callable({data:{action:'daily'}});
+    assert.equal(guest.items.length,seen+1);
+    assert.equal(guest.items.find(x=>x.id===commentId).amens,0);
+    assert.ok(!JSON.stringify(guest).includes(ids[1]));
+    for(const [action,extra] of [['react',{}],['delete',{}],['comment',{body:'댓글 쓰기'}],['report',{reason:'기타'}],['moderate',{hidden:true}]])
+      await shouldFail('invalid-argument',()=>req(ids[0],action,{id,...extra}));
+    await req(ids[2],'amen',{id,commentId});
+    for(const uid of [ids[2],ids[3],ids[4]])await req(uid,'report',{id,commentId,reason:'기타'});
+    assert.ok(!(await _testing.callable({data:{action:'daily'}})).items.some(x=>x.id===commentId));
+    await shouldFail('not-found',()=>req(ids[3],'amen',{id,commentId}));
+    await req(ids[1],'deleteComment',{id,commentId});
+    for(const path of ['communityPosts/'+id,'communityAmens/'+id+'/'+commentId,'communityModerationQueue/'+commentId,'communityReports/'+commentId])
+      assert.equal((await db.ref(path).get()).exists(),false,path);
+  });
   test('더 보기, 검색, 인기글, 댓글 알림', async()=>{
     const guest=(action,extra={})=>_testing.callable({data:{action,...extra}});
     const [writer,other]=[ids[2]+'-more',ids[3]+'-more'];

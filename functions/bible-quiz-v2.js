@@ -4,7 +4,8 @@ const BASE = require('./bible-quiz-data');
 const EXPANDED = require('./bible-quiz-expanded-data');
 const { BOOKS, OLD_TESTAMENT, NEW_TESTAMENT, DIFFICULTIES, AUDIENCES, questionBook, questionAudiences } = require('./bible-quiz-taxonomy');
 
-const BANK = [...BASE, ...EXPANDED];
+const PACKS = require('./bible-quiz-packs');
+const BANK = [...BASE, ...EXPANDED, ...Object.values(PACKS).flatMap((p) => p.questions)];
 const CATEGORIES = ['전체', '기초', '구약', '예수님', '신약', '인물'];
 const MAX_PRACTICE_AGE_MS = 6 * 60 * 60 * 1000;
 const MAX_ROOM_AGE_MS = 24 * 60 * 60 * 1000;
@@ -101,6 +102,9 @@ function matches(q, data) {
   return true;
 }
 async function selectQuestions(uid, data) {
+  // 주제 묶음을 고르면 다른 조건 대신 그 묶음에서만 냅니다.
+  const pack = Object.hasOwn(PACKS, String(data.pack || '')) ? PACKS[data.pack].questions : null;
+  if (pack) return shuffle(pack).slice(0, clampCount(data.count)).map(shuffleOptions);
   let pool = BANK.filter((q) => matches(q, data));
   if (data.includeCustom) {
     const customs = await customQuestions(uid);
@@ -249,7 +253,7 @@ exports.bibleQuizV2 = onCall({ cors: true }, async (request) => {
     case 'meta': {
       const [statsSnap, customs] = await Promise.all([getDatabase().ref(`quizStatsServer/${uid}`).get(), customQuestions(uid)]);
       const bookCounts = {}; for (const q of BANK) { const book = questionBook(q); if (book) bookCounts[book] = (bookCounts[book] || 0) + 1; }
-      return { bankCount: BANK.length, categories: CATEGORIES, difficulties: DIFFICULTIES, audiences: AUDIENCES, books: BOOKS, oldTestament: OLD_TESTAMENT, newTestament: NEW_TESTAMENT, bookCounts, customCount: customs.length, stats: statsSnap.val() || {} };
+      return { packs: Object.entries(PACKS).map(([id, p]) => ({ id, name: p.name, count: p.questions.length })), bankCount: BANK.length, categories: CATEGORIES, difficulties: DIFFICULTIES, audiences: AUDIENCES, books: BOOKS, oldTestament: OLD_TESTAMENT, newTestament: NEW_TESTAMENT, bookCounts, customCount: customs.length, stats: statsSnap.val() || {} };
     }
     case 'practiceStart': return practiceStart(uid, data);
     case 'practiceHint': return practiceHint(uid, data);

@@ -75,14 +75,16 @@ function bindFilters(prefix='bq2'){
 function renderHome(){
   stopPoll(); head('성경퀴즈 · 말씀공부',false); const m=state.meta||{}; const st=m.stats||{};
   body(`<div class="bq2-hero"><small>성경퀴즈</small><h2>성경 66권을<br>재미있게 배우고 기억해요</h2><p>연령·난이도·성경책을 골라 공부하고, 막히면 힌트를 보고 정답 뒤에는 해설까지 확인할 수 있습니다.</p><div class="bq2-stats"><div class="bq2-stat"><b>${Number(m.bankCount)||212}</b><span>기본 문제</span></div><div class="bq2-stat"><b>66</b><span>성경 전체</span></div><div class="bq2-stat"><b>${Number(st.bestPercent)||0}%</b><span>최고 점수</span></div></div></div>
+  ${m.packs?.length?`<div class="bq2-panel"><h3>주제로 바로 풀기</h3><div class="bq2-packs">${m.packs.map(p=>`<button type="button" class="bq2-secondary" data-pack="${esc(p.id)}">${esc(p.name)} · ${Number(p.count)}문제</button>`).join('')}</div></div>`:''}
   <div class="bq2-panel"><h3>오늘 무엇을 공부할까요?</h3><p class="bq2-sub">조건을 여러 개 고르면 모두 만족하는 문제만 출제됩니다.</p>${filters()}<label class="bq2-check"><input type="checkbox" id="bq2Custom" ${state.includeCustom?'checked':''} ${Number(m.customCount)>0?'':'disabled'}> 내가 만든 문제도 섞기 ${Number(m.customCount)>0?`(${m.customCount}개)`:''}</label></div>
   <div class="bq2-actions"><button class="bq2-card" id="bq2Quiz"><div class="ico">🏆</div><b>퀴즈 도전</b><span>기록을 남기며 풀고 필요하면 힌트를 사용합니다.</span></button><button class="bq2-card" id="bq2Study"><div class="ico">📚</div><b>공부 모드</b><span>문제마다 성경 위치와 해설을 확인합니다.</span></button><button class="bq2-card featured" id="bq2Comp"><div class="ico">⚡</div><b>함께하는 대회</b><span>같은 문제를 동시에 풀고 실시간 순위를 확인합니다.</span></button><button class="bq2-card" id="bq2Make"><div class="ico">✍️</div><b>내가 문제 내기</b><span>힌트와 정답 해설까지 직접 만들 수 있습니다.</span></button><button class="bq2-card" id="bq2Mine"><div class="ico">🗂️</div><b>내 문제 관리</b><span>직접 만든 문제를 확인하고 삭제합니다.</span></button></div>`);
+  $$('[data-pack]').forEach(b=>b.onclick=()=>startPractice('quiz',b.dataset.pack));
   bindFilters(); $('#bq2Custom').onchange=e=>state.includeCustom=e.target.checked; $('#bq2Quiz').onclick=()=>startPractice('quiz'); $('#bq2Study').onclick=()=>startPractice('study'); $('#bq2Comp').onclick=renderCompetitionMenu; $('#bq2Make').onclick=renderCustomForm; $('#bq2Mine').onclick=renderCustomList;
 }
 function filterPayload(){ return { category:state.category,testament:state.testament,book:state.book,difficulty:state.difficulty,audience:state.audience,count:state.count,includeCustom:state.includeCustom }; }
-async function startPractice(mode){
+async function startPractice(mode,pack=''){
   state.mode=mode; head(mode==='study'?'공부 모드':'퀴즈 도전'); loading('조건에 맞는 문제를 고르고 있습니다...');
-  try { const r=await api('practiceStart',{mode,...filterPayload()}); state.sessionId=r.sessionId; state.questions=r.questions||[]; state.index=0; state.score=0; renderQuestion(); }
+  try { const r=await api('practiceStart',{mode,...filterPayload(),...(pack?{pack,count:10}:{})}); state.sessionId=r.sessionId; state.questions=r.questions||[]; state.index=0; state.score=0; renderQuestion(); }
   catch(e){ body(`<div class="bq2-panel"><h3>문제를 시작하지 못했습니다</h3><p class="bq2-sub">${esc(err(e))}</p><button class="bq2-secondary" id="bq2Home">조건 다시 선택</button></div>`); $('#bq2Home').onclick=renderHome; }
 }
 function renderQuestion(){

@@ -21,7 +21,7 @@ async function battleById(bid) {
 async function prepare(uid, d, text) {
   const missions = Array.isArray(d.missions) ? d.missions : [];
   if (missions.length !== MISSIONS) invalid(`현장 미션 ${MISSIONS}개를 적어주세요.`);
-  return { missions: missions.map((m, i) => text(m, 2, 40, `${i + 1}번 미션`)), questions: await quiz.selectQuestions(uid, { count: whole(d.count, 5, 15, '문제 수를 확인해주세요.'), difficulty: d.difficulty, audience: d.audience === '일반' ? '일반' : '청소년' }) };
+  return { missions: missions.map((m, i) => text(m, 2, 40, `${i + 1}번 미션`)), questions: await quiz.selectQuestions(uid, { pack: d.pack, count: whole(d.count, 5, 15, '문제 수를 확인해주세요.'), difficulty: d.difficulty, audience: d.audience === '일반' ? '일반' : '청소년' }) };
 }
 async function find(code, gid) {
   const value = String(code).trim().toUpperCase();

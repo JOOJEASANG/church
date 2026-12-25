@@ -2,6 +2,8 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getDatabase } = require('firebase-admin/database');
 const { getAuth } = require('firebase-admin/auth');
+const { createHash } = require('node:crypto');
+const { dailyFor } = require('./daily-share');
 
 // 누구나 읽는 게시판. 여기 없는 종류는 모두 회원 전용으로 다룹니다.
 const OPEN_KINDS = new Set(['자유', '찬양', '자료']);
@@ -143,14 +145,27 @@ async function blockedBy(uid) {
 // 신고·숨김·정지·차단이 가리키는 글이나 댓글을 찾습니다.
 async function target(d, m) {
   const id = validId(d.id), post = await readPost(id, m);
+  if (!d.commentId) notDaily(post);
   if (!d.commentId) return {key:id, path:'communityPosts/' + id, value:post, card:{title:trim(post.title,70), kind:trim(post.kind,12), nickname:trim(post.nickname||'이웃',24), excerpt:trim(post.body,200)}};
   const key = validId(d.commentId), path = 'communityComments/' + id + '/' + key, value = (await getDatabase().ref(path).get()).val();
   if (!value) bad('삭제된 댓글입니다.', 'not-found');
   return {key, path, value, card:{title:trim(post.title,70), kind:'댓글', postId:id, nickname:trim(value.nickname||'이웃',24), excerpt:trim(value.body,200)}};
 }
 function reviewPaths(key) { return Object.fromEntries(['communityReports/', 'communityReportCounts/', 'communityModerationQueue/'].map(p => [p + key, null])); }
-async function commentRows(id, uid, moderator = false, blocked = new Set()) {
-  const snap = await getDatabase().ref('communityComments/' + id).orderByChild('createdAt').limitToLast(35).get();
+// 오늘의 나눔: 하루에 글 하나가 있는 것처럼 다루고, 한 줄 나눔은 댓글로 저장해 신고·차단·숨김을 함께 씁니다.
+const DAILY_DAYS = 7, DAILY_LIMIT = 100;
+const dailyDate = id => /^daily-(\d{4}-\d{2}-\d{2})$/.exec(id)?.[1];
+function dailyPost(date) { const v = dailyFor(date); return {daily:true, hidden:false, kind:'나눔', title:'오늘의 나눔 ' + date, body:v.text + ' (' + v.ref + ')\n\n' + v.question, nickname:'크리스천 커뮤니티', createdAt:Date.parse(date + 'T00:00:00+09:00')}; }
+function notDaily(p) { if (p.daily) bad('오늘의 나눔에서는 할 수 없는 일입니다.'); }
+async function daily(d, {uid, moderator, blocked}) {
+  const today = dateKey(), date = trim(d.date, 10) || today;
+  if (!Array.from({length:DAILY_DAYS}, (_, i) => dateKey(Date.now() - i * 86400000)).includes(date)) bad('지난 7일의 나눔만 볼 수 있습니다.');
+  const id = 'daily-' + date;
+  const [rows, amens] = await Promise.all([commentRows(id, uid, moderator, blocked, DAILY_LIMIT), getDatabase().ref('communityAmens/' + id).get()]);
+  return {id, today, ...dailyFor(date), items:rows.reverse().map(r => ({...r, amens:amens.child(r.id).numChildren(), amened:Boolean(uid) && amens.child(r.id + '/' + uid).exists()}))};
+}
+async function commentRows(id, uid, moderator = false, blocked = new Set(), limit = 35) {
+  const snap = await getDatabase().ref('communityComments/' + id).orderByChild('createdAt').limitToLast(limit).get();
   const rows = [];
   snap.forEach(c => { const v = c.val() || {}, mine = Boolean(uid) && v.authorUid === uid;
     if (blocked.has(v.authorUid) || (v.hidden && !mine && !moderator)) return;
@@ -159,12 +174,14 @@ async function commentRows(id, uid, moderator = false, blocked = new Set()) {
 }
 // 로그인하지 않은 방문자는 공개 게시판의 숨기지 않은 글만 읽을 수 있습니다.
 async function guest(action, d) {
+  if (action === 'daily') return daily(d, {uid:null, moderator:false});
   if (LISTS.has(action)) return listing(action, d, {guest:true, uid:null, moderator:false, see:p => !p.hidden && OPEN_KINDS.has(p.kind)});
   const id = validId(d.id), p = (await getDatabase().ref('communityPosts/' + id).get()).val();
   if (!p || p.hidden || !OPEN_KINDS.has(p.kind)) bad('삭제되었거나 회원만 볼 수 있는 글입니다. 로그인 후 확인해주세요.', 'unauthenticated');
   return action === 'post' ? {item:postView(id, p, null)} : {items:await commentRows(id, null)};
 }
 async function readPost(id, m) {
+  if (dailyDate(id)) return dailyPost(dailyDate(id));
   const snap = await getDatabase().ref('communityPosts/' + id).get();
   if(!snap.exists()) bad('삭제되었거나 없는 게시물입니다.', 'not-found');
   const p=snap.val();
@@ -173,7 +190,7 @@ async function readPost(id, m) {
 }
 async function callable(request) {
   const d=obj(request.data), action=trim(d.action,32), db=getDatabase();
-  if(!request.auth?.uid && (LISTS.has(action) || ['post','comments'].includes(action))) return guest(action, d);
+  if(!request.auth?.uid && (LISTS.has(action) || ['post','comments','daily'].includes(action))) return guest(action, d);
   const m=await member(request, action==='profile');
   switch(action) {
     case 'profile': return {nickname:m.nickname, moderator:m.isModerator, status:m.status};
@@ -206,6 +223,30 @@ async function callable(request) {
       const blocked=await blockedBy(m.uid);
       return listing(action, d, {guest:false, uid:m.uid, moderator:m.isModerator, see:p=>!blocked.has(p.authorUid) && (!p.hidden || m.isModerator || p.authorUid===m.uid)});
     }
+    case 'daily': return daily(d, {uid:m.uid, moderator:m.isModerator, blocked:await blockedBy(m.uid)});
+    case 'dailyWrite': {
+      const body=trim(d.body,101), id='daily-'+dateKey();
+      if(body.length<2||body.length>100)bad('한 줄 나눔은 2~100자로 적어주세요.');
+      if(personalContact(body))bad('연락처나 이메일은 적지 말아주세요.');
+      if(d.date!==dateKey())bad('날짜가 바뀌었습니다. 새 질문에 답해주세요.','failed-precondition');
+      // 하루 한 번만 남기도록 사람과 날짜로 자리를 정합니다. 주소에서 누구인지는 알 수 없습니다.
+      const ref=db.ref('communityComments/'+id+'/d'+createHash('sha256').update(id+m.uid).digest('hex').slice(0,24));
+      if((await ref.get()).exists())bad('오늘은 이미 나누었어요. 고치려면 지우고 다시 적어주세요.','already-exists');
+      await quota(m.uid,'comment');
+      const saved=await ref.transaction(v=>v?undefined:{body,authorUid:m.uid,nickname:m.nickname,createdAt:Date.now()},undefined,false);
+      if(!saved.committed)bad('오늘은 이미 나누었어요. 고치려면 지우고 다시 적어주세요.','already-exists');
+      return {ok:true};
+    }
+    case 'amen': {
+      const id=validId(d.id), key=validId(d.commentId);
+      if(!dailyDate(id))bad('오늘의 나눔에서만 할 수 있습니다.');
+      const v=(await db.ref('communityComments/'+id+'/'+key).get()).val();
+      if(!v||v.hidden)bad('삭제되었거나 검토 중인 나눔입니다.','not-found');
+      if(v.authorUid===m.uid)bad('다른 분의 나눔에 아멘해주세요.');
+      const ref=db.ref('communityAmens/'+id+'/'+key+'/'+m.uid);
+      if(d.on===false)await ref.remove();else await ref.set(true);
+      return {ok:true};
+    }
     case 'notices': {
       const snap=await db.ref('communityNotices/'+m.uid).orderByChild('at').limitToLast(30).get();
       const items=[];
@@ -235,7 +276,7 @@ async function callable(request) {
       return {id:ref.key};
     }
     case 'delete': {
-      const id=validId(d.id), p=await readPost(id,m);
+      const id=validId(d.id), p=await readPost(id,m);notDaily(p);
       if(p.authorUid!==m.uid&&!m.isModerator)bad('본인 게시물만 삭제할 수 있습니다.','permission-denied');
       const commentKeys=Object.keys((await db.ref('communityComments/'+id).get()).val()||{});
       await db.ref().update({
@@ -251,7 +292,7 @@ async function callable(request) {
       return {ok:true};
     }
     case 'react': {
-      const id=validId(d.id), p=await readPost(id,m);
+      const id=validId(d.id), p=await readPost(id,m);notDaily(p);
       if(p.hidden)bad('검토 중인 게시물입니다.','failed-precondition');
       const reaction=await db.ref('communityReactions/'+id+'/'+m.uid).transaction(current=>current?undefined:true,undefined,false);
       if(reaction.committed)await db.ref('communityPosts/'+id+'/reactions').transaction(n=>(Number(n)||0)+1);
@@ -263,7 +304,7 @@ async function callable(request) {
       return {items:await commentRows(id,m.uid,m.isModerator,await blockedBy(m.uid))};
     }
     case 'comment': {
-      const id=validId(d.id), p=await readPost(id,m), body=trim(d.body,400);
+      const id=validId(d.id), p=await readPost(id,m), body=trim(d.body,400);notDaily(p);
       if(p.hidden)bad('검토 중인 게시물입니다.','failed-precondition');
       if(body.length<2 || String(d.body||'').length>400)bad('댓글은 2~400자로 입력해주세요.');
       if(personalContact(body))bad('연락처나 이메일을 공개 댓글에 작성하지 말아주세요.');
@@ -281,8 +322,8 @@ async function callable(request) {
       const p=await readPost(id,m), snap=await db.ref('communityComments/'+id+'/'+commentId).get();
       if(!snap.exists())bad('삭제된 댓글입니다.','not-found');
       if(snap.child('authorUid').val()!==m.uid&&!m.isModerator&&p.authorUid!==m.uid)bad('댓글을 삭제할 권한이 없습니다.','permission-denied');
-      await db.ref().update({['communityComments/'+id+'/'+commentId]:null,...reviewPaths(commentId)});
-      await db.ref('communityPosts/'+id+'/comments').transaction(n=>Math.max(0,(Number(n)||0)-1));
+      await db.ref().update({['communityComments/'+id+'/'+commentId]:null,['communityAmens/'+id+'/'+commentId]:null,...reviewPaths(commentId)});
+      if(!p.daily)await db.ref('communityPosts/'+id+'/comments').transaction(n=>Math.max(0,(Number(n)||0)-1));
       return {ok:true};
     }
     case 'report': {

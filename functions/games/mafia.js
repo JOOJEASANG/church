@@ -1,7 +1,9 @@
 'use strict';
-/* 성경 마피아: 밤에 몰래 고르고, 낮에 얼굴을 보며 이야기하고, 투표합니다. 역할은 각자의 폰에만 보입니다. */
+/* 가룟 유다를 찾아라 (마피아 방식): 밤에 몰래 고르고, 낮에 얼굴을 보며 이야기하고, 투표합니다. 역할은 각자의 폰에만 보입니다. */
 const { fail, invalid, entries, players, shuffle, pick } = require('./shared.js');
 
+// 이야기는 이름만 바꾸고 규칙은 같습니다. 문구는 화면(games.js)에 있습니다.
+const STORIES = ['supper', 'achan', 'wall'];
 const alive = (s) => players(s).filter((p) => p.role && !p.out);
 const judas = (list) => list.filter((p) => p.role === 'judas');
 const spiesFor = (n) => Math.min(4, Math.max(1, Math.floor(n / 4)));
@@ -23,7 +25,7 @@ const leave = (s, id) => ({ ...s, players: { ...s.players, [id]: { ...s.players[
 function deal(s) {
   const ids = shuffle(Object.keys(s.players)), n = spiesFor(ids.length), roles = {};
   ids.forEach((id, i) => { roles[id] = i < n ? 'judas' : i === n ? 'nathan' : i === n + 1 ? 'samaritan' : 'disciple'; });
-  return { phase: 'role', day: 0, players: Object.fromEntries(entries(s.players).map(([id, p]) => [id, { name: p.name, role: roles[id] }])) };
+  return { phase: 'role', day: 0, story: s.story || STORIES[0], players: Object.fromEntries(entries(s.players).map(([id, p]) => [id, { name: p.name, role: roles[id] }])) };
 }
 function endNight(s) {
   const acts = s.acts || {}, targets = {};
@@ -49,13 +51,13 @@ const NEXT = {
 };
 const common = (s) => {
   const list = alive(s), acted = Object.keys((s.phase === 'vote' ? s.votes : s.acts) || {}).length;
-  return { phase: s.phase || 'role', day: Number(s.day) || 0, news: s.news || null, win: s.win || null, alive: list.map((p) => p.name), out: players(s).filter((p) => p.out).map((p) => p.name), acted, need: list.length,
+  return { story: s.story || STORIES[0], phase: s.phase || 'role', day: Number(s.day) || 0, news: s.news || null, win: s.win || null, alive: list.map((p) => p.name), out: players(s).filter((p) => p.out).map((p) => p.name), acted, need: list.length,
     ...(s.phase === 'over' ? { roles: players(s).filter((p) => p.role).map((p) => ({ name: p.name, role: p.role })) } : {}) };
 };
 module.exports = {
   min: 5,
   max: 30,
-  create: () => ({ phase: 'role', day: 0 }),
+  create: (d) => ({ phase: 'role', day: 0, story: STORIES.includes(d.story) ? d.story : STORIES[0] }),
   start: deal,
   host: common,
   play(s, me) {
