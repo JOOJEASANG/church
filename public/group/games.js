@@ -1,4 +1,4 @@
-// 모임 놀이: 준비 양식, 진행 화면, 학생 화면. 놀이마다 form · host · play 세 조각을 둡니다.
+// 모임 놀이: 준비 양식, 진행 화면, 멤버 화면. 놀이마다 form · host · play 세 조각을 둡니다.
 import { esc, optionLetter } from '/group/ui.js';
 
 const field = (label, name, value, attrs = '') => `<label class="field"><span>${label}</span><input class="input" name="${name}" value="${esc(value)}" required ${attrs}></label>`;
@@ -37,11 +37,11 @@ const PHASE = { role: '역할을 확인하세요', night: '밤이 되었습니�
 const endCard = (g) => `<h1>${g.win === 'judas' ? '유다 팀이 이겼어요!' : '제자들이 이겼어요!'}</h1>${news(g)}<div class="name-cloud center-cloud">${g.roles.map((r) => `<span class="${r.role === 'judas' ? 'is-judas' : ''}">${esc(r.name)} · ${ROLES[r.role][0]}</span>`).join('')}</div>`;
 
 const battleRows = (rows) => rows.map((r) => `<div class="board-row${r.mine ? ' mine' : ''}"><b>${r.rank}</b><span>${esc(r.name)}${r.mine ? ' (우리)' : ''}</span><strong>${r.score}점</strong></div>`).join('');
-const battlePanel = (g) => `<section class="account-panel"><h2>부서 점수</h2><div class="board">${battleRows(g.rows)}</div></section>`;
-const battleQuestion = (g, live) => `<div class="play-top"><span>${g.idx + 1} / ${g.total}</span><strong>우리 부서 ${g.answered} / ${g.size}명 답변</strong></div><h1 class="play-question">${esc(g.question.question)}</h1>
+const battlePanel = (g) => `<section class="account-panel"><h2>공동체 점수</h2><div class="board">${battleRows(g.rows)}</div></section>`;
+const battleQuestion = (g, live) => `<div class="play-top"><span>${g.idx + 1} / ${g.total}</span><strong>우리 공동체 ${g.answered} / ${g.size}명 답변</strong></div><h1 class="play-question">${esc(g.question.question)}</h1>
   <div class="quiz-options">${g.question.options.map((o, i) => `<${live ? `button type="button" data-act="answer" data-idx="${g.idx}" data-selected="${i}" ${g.selected !== null || g.solution ? 'disabled' : ''}` : 'div'} class="quiz-option${g.solution?.answer === i ? ' correct' : ''}${g.selected === i ? ' chosen' : ''}"><b>${optionLetter(i)}</b><span>${esc(o)}</span></${live ? 'button' : 'div'}>`).join('')}</div>
   ${g.solution ? `<div class="account-panel solution">${live ? `<strong>${g.selected === g.solution.answer ? '맞혔어요!' : `정답은 ${optionLetter(g.solution.answer)}`}</strong>` : ''}<p>${esc(g.solution.explanation)}</p><small>${esc(g.solution.reference)}</small></div>` : ''}`;
-const battleEnd = (g) => `<h1>${g.rows[0]?.mine ? '우리 부서가 1등이에요!' : '모두 멋지게 해냈어요!'}</h1><p>함께해준 상대 부서에게 박수를 보내주세요.</p>`;
+const battleEnd = (g) => `<h1>${g.rows[0]?.mine ? '우리 공동체가 1등이에요!' : '모두 멋지게 해냈어요!'}</h1><p>함께해준 상대 공동체에게 박수를 보내주세요.</p>`;
 
 export const GAMES = {
   charades: {
@@ -68,7 +68,7 @@ export const GAMES = {
     play(v) {
       const t = v.game.turn;
       if (!t) return '';
-      if (t.phase === 'over') return card('<h1>모든 차례가 끝났어요!</h1><p>선생님을 바라봐주세요.</p>') + boardPanel(v.game.board, v.team);
+      if (t.phase === 'over') return card('<h1>모든 차례가 끝났어요!</h1><p>리더를 바라봐주세요.</p>') + boardPanel(v.game.board, v.team);
       if (t.me && t.phase === 'act') return card(`${clock}<p>말하지 말고 몸으로만!</p><h1 class="game-word">${esc(t.word)}</h1><div class="game-buttons">${act('넘기기', { act: 'pass', cursor: t.cursor }, 'outline-btn')}${act('맞혔어요', { act: 'hit', cursor: t.cursor })}</div><p>${t.got}개 맞힘</p>`, 'game-live');
       if (t.me && t.phase === 'ready') return card(`<h1>설명할 준비가 됐나요?</h1><p>시작하면 이 폰에만 낱말이 보여요. 화면을 조원에게 보이지 마세요.</p>${act('시작', { act: 'begin' })}`);
       const text = t.phase === 'end' ? `<h1>시간 끝!</h1><p>${t.team}조가 ${t.got}개 맞혔어요.</p>`
@@ -88,9 +88,9 @@ export const GAMES = {
     },
     fill(form, i) { [form.elements.passage.value, form.elements.verse.value, form.elements.question.value] = VERSES[i]; },
     data: (f) => ({ teams: f.get('teams'), count: f.get('count'), verse: f.get('verse') }),
-    guide: '모임을 열면 QR을 인쇄해 숨길 수 있습니다. 3일 동안 열려 있으니 미리 준비해두세요. 학생은 QR을 찍기 전에 먼저 모임에 들어와야 합니다.',
+    guide: '모임을 열면 QR을 인쇄해 숨길 수 있습니다. 3일 동안 열려 있으니 미리 준비해두세요. 멤버는 QR을 찍기 전에 먼저 모임에 들어와야 합니다.',
     lobby: () => `<button type="button" class="outline-btn" data-do="gameSheet">숨길 QR 인쇄하기</button>`,
-    host: (g) => `<div class="host-grid">${card(`<h1>말씀 조각 ${g.total}개를 찾아라!</h1><p>QR을 찍어 조각을 모으고, 다 모으면 순서를 맞춰주세요.</p><div class="group-actions"><button type="button" class="outline-btn" data-do="gameSheet">QR 다시 인쇄하기</button></div><details><summary>정답 보기 (선생님만)</summary><p>${esc(g.verse)}</p></details>`)}${boardPanel(g.board)}</div>`,
+    host: (g) => `<div class="host-grid">${card(`<h1>말씀 조각 ${g.total}개를 찾아라!</h1><p>QR을 찍어 조각을 모으고, 다 모으면 순서를 맞춰주세요.</p><div class="group-actions"><button type="button" class="outline-btn" data-do="gameSheet">QR 다시 인쇄하기</button></div><details><summary>정답 보기 (리더만)</summary><p>${esc(g.verse)}</p></details>`)}${boardPanel(g.board)}</div>`,
     play(v, ui) {
       const g = v.game, left = g.total - g.found.length;
       const row = (f, i) => `<li><span>${esc(f.text)}</span><small>${esc(f.name)}</small></li>`;
@@ -108,7 +108,7 @@ export const GAMES = {
     name: '성경 마피아', note: '이야기하며 유다를 찾아요',
     form() { const t = talk('성경 마피아', '에베소서 4:25', '솔직하게 말하기 어려웠던 적이 있나요? 서로 믿을 수 있는 우리가 되려면 무엇이 필요할까요?'); return t.head + t.tail; },
     data: () => ({}),
-    guide: '5~30명이 둘러앉아 합니다. 역할은 각자의 폰에만 보이고, 선생님은 사회자가 되어 밤과 낮을 넘겨주세요. 놀이일 뿐이니 친구를 몰아세우지 않도록 도와주세요.',
+    guide: '5~30명이 둘러앉아 합니다. 역할은 각자의 폰에만 보이고, 리더는 사회자가 되어 밤과 낮을 넘겨주세요. 놀이일 뿐이니 친구를 몰아세우지 않도록 도와주세요.',
     result: (v) => (v.game.win ? `<section class="account-panel center"><span class="overline">성경 마피아 결과</span><h1>${v.game.win === 'judas' ? '유다 팀 승리' : '제자들 승리'}</h1></section>` : ''),
     host(g) {
       if (g.phase === 'over') return card(`${endCard(g)}<div class="group-actions">${act('한 판 더', { act: 'again' })}</div>`);
@@ -126,7 +126,7 @@ export const GAMES = {
       if (me.out) return card(`<h1>이번 판에서는 떠났어요</h1><p>아는 것을 말하지 말고 지켜봐주세요.</p>${news(g)}`) + secret;
       // 밤에는 모두 같은 모양의 화면이라 옆 사람이 봐도 역할을 알 수 없습니다.
       const pickList = me.choices ? `<div class="pick-list">${me.choices.map((c) => `<button type="button" data-act="choose" data-phase="${g.phase}" data-id="${esc(c.id)}" aria-pressed="${c.id === me.chosen}">${esc(c.name)}</button>`).join('')}</div>` : '';
-      const text = { role: '<p>아래에서 내 역할을 몰래 확인하세요.</p>', night: `<p>${me.chosen ? '골랐어요. 아침까지 기다려주세요.' : '내 역할에 맞게 한 사람을 골라주세요.'}</p>`, day: '<p>폰을 내려놓고 이야기를 나눠보세요.</p>', vote: `<p>${me.chosen ? '투표했어요. 끝나기 전까지 바꿀 수 있어요.' : '유다라고 생각하는 사람은?'}</p>`, result: '<p>선생님이 다음 밤을 시작합니다.</p>' }[g.phase];
+      const text = { role: '<p>아래에서 내 역할을 몰래 확인하세요.</p>', night: `<p>${me.chosen ? '골랐어요. 아침까지 기다려주세요.' : '내 역할에 맞게 한 사람을 골라주세요.'}</p>`, day: '<p>폰을 내려놓고 이야기를 나눠보세요.</p>', vote: `<p>${me.chosen ? '투표했어요. 끝나기 전까지 바꿀 수 있어요.' : '유다라고 생각하는 사람은?'}</p>`, result: '<p>리더가 다음 밤을 시작합니다.</p>' }[g.phase];
       return card(`<h1>${PHASE[g.phase]}</h1>${news(g)}${text}${pickList}`, g.phase === 'night' ? 'is-night' : '') + secret;
     }
   },
@@ -137,7 +137,7 @@ export const GAMES = {
     guide: '마니또 놀이입니다. 모두 들어온 뒤 시작하면 짝이 정해지고, 그 뒤에는 새로 들어올 수 없습니다. 진행하는 동안 퀴즈 같은 다른 모임도 따로 열 수 있습니다. 놀림이 되지 않도록 익명 쪽지 기능은 넣지 않았습니다.',
     result: (v) => (v.game.from ? `<section class="account-panel center"><span class="overline">나를 챙겨준 비밀 천사</span><h1>${esc(v.game.from)}</h1></section>` : ''),
     host: (g) => `<div class="host-grid">${card(g.revealed ? '<h1>비밀 천사가 공개됐어요!</h1><p>폰에서 나의 천사를 확인하고 고마움을 전해주세요.</p>' : `<span class="overline">${g.days}일 중 ${g.day}일째</span><h1>서로 몰래 챙기는 중</h1><strong class="game-big">${g.done}번</strong><p>지금까지 해낸 미션이에요. 마지막 날 모두 모였을 때 공개해주세요.</p><div class="group-actions">${act('천사 공개하기', { act: 'reveal', ask: '모두의 비밀 천사를 공개할까요? 되돌릴 수 없습니다.' })}</div>`)}
-      <details class="account-panel"><summary>짝과 참여 현황 (선생님만)</summary>${g.list.map((p) => `<div class="request-row"><span><b>${esc(p.name)}</b> → ${esc(p.to)}<small>미션 ${p.done}번</small></span><span class="group-actions"><button type="button" class="outline-btn" data-do="gameRejoin" data-id="${esc(p.id)}">다시 연결</button>${g.revealed ? '' : act('빼기', { act: 'drop', id: p.id, ask: `${p.name}님을 뺄까요? 챙기던 친구는 다른 천사가 이어받습니다.` }, 'text-btn')}</span></div>`).join('')}<p class="helper-note">폰을 바꾼 학생은 "다시 연결"의 QR을 찍으면 이어서 할 수 있습니다.</p></details></div>`,
+      <details class="account-panel"><summary>짝과 참여 현황 (리더만)</summary>${g.list.map((p) => `<div class="request-row"><span><b>${esc(p.name)}</b> → ${esc(p.to)}<small>미션 ${p.done}번</small></span><span class="group-actions"><button type="button" class="outline-btn" data-do="gameRejoin" data-id="${esc(p.id)}">다시 연결</button>${g.revealed ? '' : act('빼기', { act: 'drop', id: p.id, ask: `${p.name}님을 뺄까요? 챙기던 친구는 다른 천사가 이어받습니다.` }, 'text-btn')}</span></div>`).join('')}<p class="helper-note">폰을 바꾼 멤버는 "다시 연결"의 QR을 찍으면 이어서 할 수 있습니다.</p></details></div>`,
     play(v) {
       const g = v.game;
       if (g.revealed) return card(`<span class="overline">나를 챙겨준 비밀 천사는</span><h1>${esc(g.from)}</h1><p>고마운 마음을 직접 전해보세요. 나는 ${esc(g.to)}님을 챙겼어요.</p>`);
@@ -147,35 +147,35 @@ export const GAMES = {
     }
   },
   battle: {
-    name: '부서 대항전', note: '다른 부서와 함께 겨뤄요',
+    name: '공동체 대항전', note: '다른 공동체와 함께 겨뤄요',
     form() {
-      const t = talk('부서 대항전', '빌립보서 2:3-4', '다른 부서와 함께해보니 어땠나요? 우리가 서로 응원할 수 있는 방법은 무엇일까요?');
+      const t = talk('공동체 대항전', '빌립보서 2:3-4', '다른 공동체와 함께해보니 어땠나요? 우리가 서로 응원할 수 있는 방법은 무엇일까요?');
       return `${t.head}<label class="field"><span>상대가 보내준 대항전 코드 (새로 열 때는 비워두세요)</span><input class="input code-input" name="battleCode" maxlength="6" autocomplete="off" autocapitalize="characters"></label>
-        <fieldset class="check-row battle-new"><legend>새로 여는 부서만 정해요</legend><div class="group-columns">${select('퀴즈 문제 수', 'count', [[5, '5문제'], [10, '10문제'], [15, '15문제']], 10)}${select('난이도', 'difficulty', [['쉬움', '쉬움'], ['전체', '골고루'], ['보통', '보통']], '전체')}</div>
-        ${['부서 구호를 만들어 다 같이 외치기', '요한복음 13장 34절 함께 외우기', '상대 부서를 위해 함께 기도하기'].map((m, i) => field(`현장 미션 ${i + 1}`, 'battle' + i, m, 'minlength="2" maxlength="40"')).join('')}</fieldset>${t.tail}`;
+        <fieldset class="check-row battle-new"><legend>새로 여는 공동체만 정해요</legend><div class="group-columns">${select('퀴즈 문제 수', 'count', [[5, '5문제'], [10, '10문제'], [15, '15문제']], 10)}${select('난이도', 'difficulty', [['쉬움', '쉬움'], ['전체', '골고루'], ['보통', '보통']], '전체')}</div>
+        ${['공동체 구호를 만들어 다 같이 외치기', '요한복음 13장 34절 함께 외우기', '상대 공동체를 위해 함께 기도하기'].map((m, i) => field(`현장 미션 ${i + 1}`, 'battle' + i, m, 'minlength="2" maxlength="40"')).join('')}</fieldset>${t.tail}`;
     },
     data: (f) => ({ battleCode: f.get('battleCode'), count: f.get('count'), difficulty: f.get('difficulty'), missions: [0, 1, 2].map((i) => f.get('battle' + i)) }),
-    guide: '한 부서가 열고, 나온 대항전 코드를 상대 선생님께 보내주세요. 6개 부서까지 함께할 수 있고, 인원이 달라도 공평하도록 맞힌 비율로 점수를 냅니다. 상대에게는 부서 이름과 점수만 보입니다.',
+    guide: '한 공동체가 열고, 나온 대항전 코드를 상대 리더에게 보내주세요. 6개 공동체까지 함께할 수 있고, 인원이 달라도 공평하도록 맞힌 비율로 점수를 냅니다. 상대에게는 공동체 이름과 점수만 보입니다.',
     canStart: (m) => m.game.host,
-    lobby: (m) => `<div class="battle-lobby">${m.game.host ? `<p>상대 선생님께 보낼 대항전 코드</p><strong class="host-code">${esc(m.game.code)}</strong><button type="button" class="outline-btn" data-do="copy" data-text="${esc(m.game.code)}">코드 복사</button>` : `<p>${m.game.phase === 'over' ? '상대 부서가 대항전을 마쳤습니다.' : '대항전을 연 선생님이 시작하면 함께 시작됩니다.'}</p>`}
+    lobby: (m) => `<div class="battle-lobby">${m.game.host ? `<p>상대 리더에게 보낼 대항전 코드</p><strong class="host-code">${esc(m.game.code)}</strong><button type="button" class="outline-btn" data-do="copy" data-text="${esc(m.game.code)}">코드 복사</button>` : `<p>${m.game.phase === 'over' ? '상대 공동체가 대항전을 마쳤습니다.' : '대항전을 연 리더가 시작하면 함께 시작됩니다.'}</p>`}
       ${m.game.groups.map((g) => `<div class="board-row"><b></b><span>${esc(g.name)}${g.mine ? ' (우리)' : ''}</span><strong>${g.size}명</strong></div>`).join('')}</div>`,
-    result: (v) => `<section class="account-panel center"><span class="overline">부서 대항전 결과</span><div class="board">${battleRows(v.game.rows)}</div></section>`,
+    result: (v) => `<section class="account-panel center"><span class="overline">공동체 대항전 결과</span><div class="board">${battleRows(v.game.rows)}</div></section>`,
     host(g) {
-      const next = (label) => (g.host ? act(label, { act: 'next', phase: g.phase, idx: g.idx }) : '<p class="helper-note">대항전을 연 선생님이 다음으로 넘깁니다.</p>');
+      const next = (label) => (g.host ? act(label, { act: 'next', phase: g.phase, idx: g.idx }) : '<p class="helper-note">대항전을 연 리더가 다음으로 넘깁니다.</p>');
       if (g.phase === 'over') return `<div class="host-grid">${card(battleEnd(g))}${battlePanel(g)}</div>`;
-      if (g.phase === 'mission') return `<div class="host-grid"><section class="account-panel"><h2>현장 미션</h2><p>우리 부서가 해내면 선생님이 눌러주세요. 하나에 50점입니다.</p>${g.missions.map((m, i) => `<div class="request-row"><span>${esc(m.text)}</span>${act(m.done ? '해냈어요 (취소)' : '해냈어요', { act: 'mission', index: i, done: m.done ? '' : 1 }, m.done ? 'outline-btn' : 'primary-btn')}</div>`).join('')}<div class="group-actions">${next('대항전 마치기')}</div></section>${battlePanel(g)}</div>`;
+      if (g.phase === 'mission') return `<div class="host-grid"><section class="account-panel"><h2>현장 미션</h2><p>우리 공동체가 해내면 리더가 눌러주세요. 하나에 50점입니다.</p>${g.missions.map((m, i) => `<div class="request-row"><span>${esc(m.text)}</span>${act(m.done ? '해냈어요 (취소)' : '해냈어요', { act: 'mission', index: i, done: m.done ? '' : 1 }, m.done ? 'outline-btn' : 'primary-btn')}</div>`).join('')}<div class="group-actions">${next('대항전 마치기')}</div></section>${battlePanel(g)}</div>`;
       return `<div class="host-grid quiz"><section>${battleQuestion(g, false)}<div class="group-actions">${next(g.phase === 'quiz' ? '정답 보기' : g.idx + 1 >= g.total ? '현장 미션으로' : '다음 문제')}</div></section>${battlePanel(g)}</div>`;
     },
     play(v) {
       const g = v.game;
       if (g.phase === 'over') return card(battleEnd(g)) + battlePanel(g);
-      if (g.phase === 'mission') return card(`<h1>현장 미션!</h1><p>다 함께 해내고 선생님께 확인받으세요. 하나에 50점이에요.</p><ul class="found-list">${g.missions.map((m) => `<li><span>${esc(m.text)}</span><small>${m.done ? '완료' : ''}</small></li>`).join('')}</ul>`) + battlePanel(g);
-      return `${battleQuestion(g, true)}${g.solution ? battlePanel(g) : `<p class="helper-note center">${g.selected === null ? '우리 부서가 많이 맞힐수록 점수가 높아요.' : '답을 보냈어요. 정답을 기다려주세요.'}</p>`}`;
+      if (g.phase === 'mission') return card(`<h1>현장 미션!</h1><p>다 함께 해내고 리더에게 확인받으세요. 하나에 50점이에요.</p><ul class="found-list">${g.missions.map((m) => `<li><span>${esc(m.text)}</span><small>${m.done ? '완료' : ''}</small></li>`).join('')}</ul>`) + battlePanel(g);
+      return `${battleQuestion(g, true)}${g.solution ? battlePanel(g) : `<p class="helper-note center">${g.selected === null ? '우리 공동체가 많이 맞힐수록 점수가 높아요.' : '답을 보냈어요. 정답을 기다려주세요.'}</p>`}`;
     }
   }
 };
 export function sheetHtml(sheet) {
-  return `<div class="page-intro no-print"><h1>숨길 QR</h1><p>인쇄해서 오려 숨겨주세요. 순서 번호는 선생님 확인용이라 QR에는 적지 않았습니다.</p><div class="group-actions"><button type="button" class="primary-btn" data-do="print">인쇄하기</button><button type="button" class="outline-btn" data-do="backToMeeting">모임으로 돌아가기</button></div></div>
+  return `<div class="page-intro no-print"><h1>숨길 QR</h1><p>인쇄해서 오려 숨겨주세요. 순서 번호는 리더 확인용이라 QR에는 적지 않았습니다.</p><div class="group-actions"><button type="button" class="primary-btn" data-do="print">인쇄하기</button><button type="button" class="outline-btn" data-do="backToMeeting">모임으로 돌아가기</button></div></div>
     <div class="qr-sheet">${sheet.items.map((i) => `<figure><strong>말씀 보물찾기</strong><img src="${esc(i.image)}" alt="${i.no}번째 조각 QR"><figcaption>${esc(i.code)}</figcaption></figure>`).join('')}</div>`;
 }
 export const gameResult = (v) => (GAMES[v.type].result ? GAMES[v.type].result(v) : v.game.board ? `<section class="account-panel center"><span class="overline">${GAMES[v.type].name} 결과</span>${v.game.verse ? `<h2>${esc(v.game.verse)}</h2>` : ''}<div class="board">${gameBoard(v.game.board, v.team)}</div></section>` : '');

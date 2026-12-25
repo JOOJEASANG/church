@@ -33,7 +33,7 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     await deleteApp(getApp());
   });
 
-  test('부서: 초대 코드 → 승인 대기 → 승인 → 교사 지정', async () => {
+  test('공동체: 초대 코드 → 승인 대기 → 승인 → 교사 지정', async () => {
     await fails('unauthenticated', () => guest('myGroups'));
     gid = (await as(owner, 'createGroup', { name: '우리 중등부', dept: '중등부', displayName: '김쌤' })).id;
     const { inviteCode } = await as(owner, 'group', { groupId: gid });
@@ -46,8 +46,8 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     await as(student, 'joinGroup', { code: inviteCode, displayName: '바꾼 이름' });
     const seen = await as(student, 'group', { groupId: gid });
     assert.equal(seen.inviteCode, '');
-    assert.ok(!JSON.stringify(seen.members).includes(owner), '학생에게 UID가 노출되면 안 됩니다');
-    await fails('failed-precondition', () => as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드려요', visibility: 'teachers' }));
+    assert.ok(!JSON.stringify(seen.members).includes(owner), '멤버에게 UID가 노출되면 안 됩니다');
+    await fails('failed-precondition', () => as(student, 'addPrayer', { groupId: gid, body: '리더에게만 드려요', visibility: 'teachers' }));
     await fails('permission-denied', () => as(second, 'setMember', { groupId: gid, uid: second, change: 'teacher' }));
     await as(owner, 'setMember', { groupId: gid, uid: second, change: 'teacher' });
     await fails('permission-denied', () => as(second, 'setMember', { groupId: gid, uid: student, change: 'teacher' }));
@@ -227,7 +227,7 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     await as(owner, 'advance', { meetingId, step: 'close' });
   });
 
-  test('부서 대항전: 두 부서, 비율 점수, 미션, 정보 분리, 정리', async () => {
+  test('공동체 대항전: 두 공동체, 비율 점수, 미션, 정보 분리, 정리', async () => {
     const other = (await as(outsider, 'createGroup', { name: '이웃 고등부', dept: '고등부', displayName: '이쌤' })).id;
     const input = gameInput('battle', { count: 5, difficulty: '쉬움', missions: ['구호 외치기', '말씀 외우기', '함께 기도하기'] });
     await fails('invalid-argument', () => as(owner, 'createMeeting', { ...input, missions: ['하나'] }));
@@ -255,14 +255,14 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     host = await as(owner, 'meeting', { meetingId: home.id });
     assert.ok(twice.length && host.game.phase === 'answer');
     assert.deepEqual(host.game.rows.map((r) => [r.name, r.score]), [['이웃 고등부', 100], ['우리 중등부', 50]]);
-    assert.ok(!JSON.stringify(host).includes('비밀별명') && !JSON.stringify((await guest('playGet', { token: ours[0] })).view).includes('비밀별명'), '다른 부서의 별명은 보이지 않습니다');
+    assert.ok(!JSON.stringify(host).includes('비밀별명') && !JSON.stringify((await guest('playGet', { token: ours[0] })).view).includes('비밀별명'), '다른 공동체의 별명은 보이지 않습니다');
     await fails('failed-precondition', () => answer(ours[0], 1, 0));
     while (host.game.phase !== 'mission') host = await next();
     host = await as(owner, 'gameHost', { meetingId: home.id, act: 'mission', index: 0, done: '1' });
     host = await as(owner, 'gameHost', { meetingId: home.id, act: 'mission', index: 1, done: '1' });
     assert.equal(host.game.rows[0].name, '우리 중등부');
     await as(owner, 'advance', { meetingId: home.id, step: 'close' });
-    assert.equal((await guest('playGet', { token: theirs[0] })).view.game.phase, 'over', '연 부서가 마쳐도 상대는 결과를 봅니다');
+    assert.equal((await guest('playGet', { token: theirs[0] })).view.game.phase, 'over', '연 공동체가 마쳐도 상대는 결과를 봅니다');
     await as(outsider, 'advance', { meetingId: away.id, step: 'share' });
     await guest('playNote', { token: theirs[0], body: '즐거웠어요' });
     await as(outsider, 'advance', { meetingId: away.id, step: 'close' });
@@ -272,10 +272,10 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
 
   test('기도: 공개 범위, 함께 기도, 응답 기록', async () => {
     await as(student, 'addPrayer', { groupId: gid, body: '친구와 화해하고 싶어요', visibility: 'group' });
-    await as(student, 'addPrayer', { groupId: gid, body: '선생님께만 드리는 기도', visibility: 'teachers' });
+    await as(student, 'addPrayer', { groupId: gid, body: '리더에게만 드리는 기도', visibility: 'teachers' });
     await as(second, 'addPrayer', { groupId: gid, body: '교사들을 위한 기도', visibility: 'teachers' });
     const mine = (await as(student, 'group', { groupId: gid })).prayers;
-    assert.deepEqual(mine.map((p) => p.body).sort(), ['선생님께만 드리는 기도', '친구와 화해하고 싶어요']);
+    assert.deepEqual(mine.map((p) => p.body).sort(), ['리더에게만 드리는 기도', '친구와 화해하고 싶어요']);
     const target = mine.find((p) => p.visibility === 'group').id;
     await as(owner, 'pray', { groupId: gid, prayerId: target });
     const again = await as(owner, 'pray', { groupId: gid, prayerId: target });

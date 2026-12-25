@@ -8,7 +8,7 @@ import { GAMES, gameBoard, sheetHtml, syncClock, drawKey } from '/group/games.js
 const call = httpsCallable(getFunctions(firebaseApp, 'asia-northeast3'), 'youthGroup', { timeout: 45000 });
 const app = document.getElementById('app');
 const back = document.getElementById('backBtn');
-const state = { screen: '', group: null, meeting: null, qr: null, timer: null, busy: false, drawn: '', nickname: '' };
+const state = { screen: '', group: null, meeting: null, qr: null, timer: null, busy: false, drawn: '', nickname: '', wanted: '' };
 const api = async (action, data = {}) => (await call({ action, ...data })).data;
 const PRESETS = [
   { title: '걱정 대신 기도', passage: '빌립보서 4:6-7', question: '요즘 가장 크게 걱정하는 일은 무엇인가요? 그 일을 어떻게 기도로 바꿔볼까요?' },
@@ -16,7 +16,7 @@ const PRESETS = [
   { title: '서로의 짐 나누기', passage: '갈라디아서 6:2', question: '이번 주에 내가 덜어줄 수 있는 친구의 짐은 무엇일까요?' },
   { title: '함께라서 좋은 이유', passage: '전도서 4:9-12', question: '누군가와 함께여서 이겨낸 일이 있나요?' }
 ];
-const DEPTS = ['중등부', '고등부', '청년부', '연합'];
+const DEPTS = ['구역·소그룹', '장년부', '청년부', '고등부', '중등부', '가정', '친구 모임', '연합'];
 const button = (label, action, data = {}, kind = 'outline-btn') => `<button type="button" class="${kind}" data-do="${action}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
 // 휴대폰에서는 아이콘만 보이는 버튼
 const iconButton = (name, label, action, data = {}, kind = 'outline-btn', extra = '') => button(iconLabel(name, label) + extra, action, { ...data }, kind + ' ib').replace('<button ', `<button title="${esc(label)}" `);
@@ -30,8 +30,18 @@ function show(screen, html) {
   scrollTo(0, 0);
 }
 
+// 즐기기 목록에서 고른 놀이는 로그인하고 돌아와도 이어서 준비합니다.
+const keepWanted = (kind) => { try { if (kind) sessionStorage.setItem('newGame', kind); else sessionStorage.removeItem('newGame'); } catch {} };
+function readWanted() {
+  let kind = new URL(location.href).searchParams.get('new');
+  if (!kind) { try { kind = sessionStorage.getItem('newGame'); } catch {} }
+  keepWanted('');
+  return KINDS.some(([k]) => k === kind) ? kind : '';
+}
+const wantedName = () => KINDS.find(([k]) => k === state.wanted)?.[1] || '';
 function loginScreen() {
-  show('login', `<section class="account-panel center"><h1>우리 부서 공간</h1><p>부서를 만들거나 부서 기도에 참여하려면 로그인해주세요.</p>
+  state.wanted = new URL(location.href).searchParams.get('new') ? readWanted() : ''; keepWanted(state.wanted);
+  show('login', `<section class="account-panel center"><h1>우리 공동체 공간</h1><p>${state.wanted ? `${wantedName()} 모임을 열려면 로그인해주세요. 로그인하면 바로 준비 화면으로 갑니다.` : '공동체를 만들거나 공동체 기도에 참여하려면 로그인해주세요.'}</p>
     <div class="group-actions"><a class="primary-btn" href="/?login=1">로그인 · 가입</a><a class="outline-btn" href="/play/">코드로 모임만 참여하기</a></div>
     <p class="helper-note">회원가입은 만 14세 이상만 할 수 있습니다. 모임 참여에는 가입이 필요 없습니다.</p></section>`);
 }
@@ -40,17 +50,20 @@ async function home() {
   Object.assign(state, { group: null, meeting: null });
   const { groups, nickname } = await api('myGroups');
   state.nickname = nickname;
-  show('home', `<div class="page-intro"><h1>우리 부서</h1><p>퀴즈로 웃고, 말씀으로 나누고, 서로를 위해 기도하는 공간입니다.</p></div>
-    <div class="group-list">${groups.map((g) => `<button type="button" class="play-list-card" data-do="open" data-id="${esc(g.id)}" ${g.status === 'active' ? '' : 'disabled'}><div><small>${esc(g.dept)}</small><h2>${esc(g.name)}</h2><p>${g.status === 'active' ? `${g.role === 'teacher' ? '선생님' : '학생'} · ${g.members}명` : '선생님의 승인을 기다리고 있어요'}</p></div></button>`).join('') || '<p class="empty-state">아직 참여한 부서가 없습니다.</p>'}</div>
+  const mine = groups.filter((g) => g.status === 'active' && g.role === 'teacher');
+  if (state.wanted && mine.length === 1) { await openGroup(mine[0].id); return; }
+  show('home', `<div class="page-intro"><h1>우리 공동체</h1><p>퀴즈로 웃고, 말씀으로 나누고, 서로를 위해 기도하는 공간입니다.</p></div>
+    ${state.wanted ? `<p class="group-alert">${mine.length ? `<b>${wantedName()}</b>, 어느 공동체에서 할까요? 아래에서 골라주세요.` : `<b>${wantedName()}</b> 모임을 열려면 먼저 공동체를 만들어주세요. 만들면 바로 준비 화면으로 갑니다.`}</p>` : ''}
+    <div class="group-list">${groups.map((g) => `<button type="button" class="play-list-card" data-do="open" data-id="${esc(g.id)}" ${g.status === 'active' ? '' : 'disabled'}><div><small>${esc(g.dept)}</small><h2>${esc(g.name)}</h2><p>${g.status === 'active' ? `${g.role === 'teacher' ? '리더' : '멤버'} · ${g.members}명` : '리더의 승인을 기다리고 있어요'}</p></div></button>`).join('') || '<p class="empty-state">아직 참여한 공동체가 없습니다.</p>'}</div>
     <div class="group-columns">
-      <form class="account-panel" data-form="joinGroup"><h2>초대 코드로 들어가기</h2>${field('초대 코드 8자리', 'code', 'maxlength="8" autocomplete="off" autocapitalize="characters"')}${field('부서에서 쓸 이름', 'displayName', 'maxlength="20"', nickname)}<button class="primary-btn" type="submit">가입 요청</button></form>
-      <form class="account-panel" data-form="createGroup"><h2>선생님으로 부서 만들기</h2>${field('부서 이름', 'name', 'minlength="2" maxlength="30" placeholder="예: 새빛교회 중등부"')}<label class="field"><span>대상</span><select class="input" name="dept">${DEPTS.map((d) => `<option>${d}</option>`).join('')}</select></label>${field('부서에서 쓸 이름', 'displayName', 'maxlength="20"', nickname)}<button class="primary-btn" type="submit">부서 만들기</button></form>
+      <form class="account-panel" data-form="joinGroup"><h2>초대 코드로 들어가기</h2>${field('초대 코드 8자리', 'code', 'maxlength="8" autocomplete="off" autocapitalize="characters"')}${field('공동체에서 쓸 이름', 'displayName', 'maxlength="20"', nickname)}<button class="primary-btn" type="submit">가입 요청</button></form>
+      <form class="account-panel" data-form="createGroup"><h2>공동체 만들기</h2>${field('공동체 이름', 'name', 'minlength="2" maxlength="30" placeholder="예: 새빛교회 3구역"')}<label class="field"><span>대상</span><select class="input" name="dept">${DEPTS.map((d) => `<option>${d}</option>`).join('')}</select></label>${field('공동체에서 쓸 이름', 'displayName', 'maxlength="20"', nickname)}<button class="primary-btn" type="submit">공동체 만들기</button></form>
     </div>`);
 }
 
 function prayerCard(p, g) {
   return `<article class="note${p.answeredAt ? ' answered' : ''}"><p>${esc(p.body)}</p>${p.answeredAt ? `<p class="answer"><b>응답됐어요</b> ${esc(p.answer)}</p>` : ''}
-    <small>${esc(p.name)} · ${day(p.createdAt)}${p.visibility === 'teachers' ? ' · 선생님께만' : ''}</small>
+    <small>${esc(p.name)} · ${day(p.createdAt)}${p.visibility === 'teachers' ? ' · 리더에게만' : ''}</small>
     <div class="group-actions">${iconButton('pray', p.prayed ? '함께 기도했어요' : '기도할게요', 'pray', { id: p.id }, p.prayed ? 'outline-btn is-on' : 'outline-btn', `<b>${p.count}</b>`)}
     ${p.mine && !p.answeredAt ? iconButton('star', '응답됐어요', 'answerPrayer', { id: p.id }) : ''}${p.mine || g.role === 'teacher' ? iconButton('trash', '삭제', 'deletePrayer', { id: p.id }, 'text-btn') : ''}</div></article>`;
 }
@@ -58,10 +71,10 @@ function memberRow(m, g) {
   const teacher = g.role === 'teacher', actions = [];
   if (teacher && !m.owner) {
     if (m.status !== 'active') actions.push(iconButton('check', '승인', 'setMember', { uid: m.uid, change: 'approve' }, 'primary-btn'));
-    else if (g.owner) actions.push(m.role === 'teacher' ? button('학생으로', 'setMember', { uid: m.uid, change: 'student' }) : button('선생님으로', 'setMember', { uid: m.uid, change: 'teacher' }));
+    else if (g.owner) actions.push(m.role === 'teacher' ? button('멤버로', 'setMember', { uid: m.uid, change: 'student' }) : button('리더로', 'setMember', { uid: m.uid, change: 'teacher' }));
     if (!m.me && (m.role !== 'teacher' || g.owner)) actions.push(iconButton('remove', m.status === 'active' ? '내보내기' : '거절', 'setMember', { uid: m.uid, change: 'remove', name: m.name }, 'text-btn'));
   }
-  return `<li><span><b>${esc(m.name)}</b> <small>${m.status !== 'active' ? '승인 대기' : m.role === 'teacher' ? '선생님' : '학생'}</small></span><span class="group-actions">${actions.join('')}</span></li>`;
+  return `<li><span><b>${esc(m.name)}</b> <small>${m.status !== 'active' ? '승인 대기' : m.role === 'teacher' ? '리더' : '멤버'}</small></span><span class="group-actions">${actions.join('')}</span></li>`;
 }
 function drawGroup(g, help = false) {
   state.group = g; state.meeting = null;
@@ -72,15 +85,15 @@ function drawGroup(g, help = false) {
     ${help ? helpBox() : ''}
     ${live.map((live) => `<section class="account-panel live-card"><div><span class="overline">지금 열린 모임</span><h2>${esc(live.title)}</h2><p>참여 코드 <strong>${esc(live.code)}</strong></p></div><div class="group-actions">${teacher ? button('진행 화면 열기', 'openMeeting', { id: live.id }, 'primary-btn') : ''}<a class="outline-btn" href="/play/?code=${esc(live.code)}">참여하기</a></div></section>`).join('')}
     ${teacher ? `<section class="account-panel"><div class="section-head"><div><h2>모임 열기</h2><p>퀴즈, 빙고, 보물찾기 같은 놀이로 함께 웃고, 말씀을 나눕니다.</p></div>${button('모임 준비하기', 'newMeeting', {}, 'primary-btn')}</div>
-      <p>학생 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${iconButton('copy', '초대 코드 복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
-      ${g.teacherNotes ? '' : '<p class="group-alert">선생님이 두 명 이상이면 학생이 "선생님들께만" 글을 보낼 수 있습니다. 함께 섬기는 선생님을 초대해주세요.</p>'}</section>` : ''}
+      <p>멤버 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${iconButton('copy', '초대 코드 복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
+      ${g.teacherNotes ? '' : '<p class="group-alert">리더가 두 명 이상이면 멤버가 "리더들에게만" 글을 보낼 수 있습니다. 함께 섬기는 리더를 초대해주세요.</p>'}</section>` : ''}
     <div class="group-columns wide"><section><h2 class="group-heading">기도</h2>
       <form class="account-panel" data-form="addPrayer"><label class="field"><span class="sr-only">기도제목</span><textarea class="input" name="body" rows="2" minlength="2" maxlength="500" required placeholder="함께 기도할 제목을 적어주세요."></textarea></label>
-        <div class="group-actions"><select class="input" name="visibility" aria-label="공개 범위"><option value="group">부서 모두에게</option>${g.teacherNotes ? '<option value="teachers">선생님들께만</option>' : ''}</select><button class="primary-btn" type="submit">나누기</button></div></form>
+        <div class="group-actions"><select class="input" name="visibility" aria-label="공개 범위"><option value="group">공동체 모두에게</option>${g.teacherNotes ? '<option value="teachers">리더들에게만</option>' : ''}</select><button class="primary-btn" type="submit">나누기</button></div></form>
       ${g.prayers.map((p) => prayerCard(p, g)).join('') || '<p class="empty-state">첫 기도제목을 나눠보세요.</p>'}</section>
     <section><h2 class="group-heading">지난 모임</h2>${g.meetings.filter((m) => m.status === 'closed').map((m) => `<details class="account-panel"><summary><b>${esc(m.title)}</b> <small>${day(m.createdAt)} · ${esc(m.passage)}</small></summary><p>${esc(m.question)}</p>${noteCards(m.notes, teacher ? m.id : '')}</details>`).join('') || '<p class="empty-state">아직 마친 모임이 없습니다.</p>'}
       <h2 class="group-heading">함께하는 사람 ${g.members.filter((m) => m.status === 'active').length}명</h2><ul class="account-panel member-list">${members.map((m) => memberRow(m, g)).join('')}</ul>
-      ${g.owner ? button('부서 삭제', 'deleteGroup', {}, 'danger-btn') : button('부서 나가기', 'leaveGroup', {}, 'danger-btn')}</section></div>`);
+      ${g.owner ? button('공동체 삭제', 'deleteGroup', {}, 'danger-btn') : button('공동체 나가기', 'leaveGroup', {}, 'danger-btn')}</section></div>`);
 }
 const KINDS = [['quiz', '성경퀴즈', '문제를 풀며 겨뤄요'], ['bingo', '미션 빙고', '조별로 움직이며 채워요'], ...Object.entries(GAMES).map(([type, g]) => [type, g.name, g.note])];
 const kindTabs = (now) => `<div class="kind-tabs" role="group" aria-label="놀이 선택">${KINDS.map(([kind, name, note]) => `<button type="button" data-do="newMeeting" data-kind="${kind}" aria-pressed="${kind === now}"><b>${name}</b><small>${note}</small></button>`).join('')}</div>`;
@@ -92,7 +105,7 @@ function newGame(type) {
 function newBingo() {
   show('new', `<form class="account-panel" data-form="createBingo"><h1>모임 준비하기</h1>${kindTabs('bingo')}${bingoForm()}
     <div class="group-actions"><button class="primary-btn" type="submit">모임 열기</button>${button('취소', 'backToGroup')}</div>
-    <p class="helper-note">학생은 코드로 들어와 조를 고릅니다. 미션을 하면 선생님이 직접 보고 확인해주세요. 이미 열린 모임이 있으면 마치고 새로 엽니다.</p></form>`);
+    <p class="helper-note">멤버는 코드로 들어와 조를 고릅니다. 미션을 하면 리더가 직접 보고 확인해주세요. 이미 열린 모임이 있으면 마치고 새로 엽니다.</p></form>`);
 }
 function newMeeting() {
   const p = PRESETS[0];
@@ -119,9 +132,9 @@ function meetingHtml(m) {
     <section class="account-panel"><h2>순위</h2><div class="board">${boardRows(q.board.slice(0, 8))}</div></section></div>`;
   const shared = m.notes.filter((n) => n.visibility === 'group'), hidden = m.notes.length - shared.length;
   return `<section class="account-panel word-card center"><span class="overline">오늘의 말씀</span><h1>${esc(m.passage)}</h1><p>${esc(m.question)}</p></section>
-    <div class="host-grid"><section><h2 class="group-heading">우리의 나눔</h2>${noteCards(shared, m.id)}${hidden ? `<p class="group-alert">선생님께만 보낸 글이 ${hidden}개 있습니다. 화면을 함께 보는 중일 수 있어 여기에는 표시하지 않습니다. 모임을 마친 뒤 부서 화면의 지난 모임에서 확인해주세요.</p>` : ''}</section>
+    <div class="host-grid"><section><h2 class="group-heading">우리의 나눔</h2>${noteCards(shared, m.id)}${hidden ? `<p class="group-alert">리더에게만 보낸 글이 ${hidden}개 있습니다. 화면을 함께 보는 중일 수 있어 여기에는 표시하지 않습니다. 모임을 마친 뒤 공동체 화면의 지난 모임에서 확인해주세요.</p>` : ''}</section>
     ${q ? `<section class="account-panel"><h2>퀴즈 결과</h2><div class="board">${boardRows(q.board.slice(0, 8))}</div></section>` : b ? `<section class="account-panel"><h2>미션 빙고 결과</h2><div class="board">${teamBoard(b.teams)}</div></section>` : g?.board ? `<section class="account-panel"><h2>${GAMES[m.type].name} 결과</h2>${g.verse ? `<p>${esc(g.verse)}</p>` : ''}<div class="board">${gameBoard(g.board)}</div></section>` : ''}</div>
-    <div class="group-actions">${m.status === 'closed' ? button('부서로 돌아가기', 'backToGroup', {}, 'primary-btn') : close}</div>`;
+    <div class="group-actions">${m.status === 'closed' ? button('공동체로 돌아가기', 'backToGroup', {}, 'primary-btn') : close}</div>`;
 }
 function drawMeeting(m) {
   state.meeting = m;
@@ -150,7 +163,11 @@ async function openMeeting(m) {
   if (m.status === 'lobby') { state.qr = await api('meetingQr', { meetingId: m.id }); if (state.meeting?.id === m.id) drawMeeting(state.meeting); }
   pollMeeting();
 }
-const openGroup = async (id, help) => drawGroup(await api('group', { groupId: id }), help);
+const openGroup = async (id, help) => {
+  const g = await api('group', { groupId: id });
+  drawGroup(g, help);
+  if (state.wanted && g.role === 'teacher') { const kind = state.wanted; state.wanted = ''; actions.newMeeting({ kind }); }
+};
 
 async function run(control, work) {
   if (state.busy) return;
@@ -197,22 +214,22 @@ const actions = {
   pray: async (d) => drawGroup(await api('pray', { groupId: state.group.id, prayerId: d.id })),
   answerPrayer: async (d) => { const body = prompt('어떻게 응답되었나요?'); if (body) drawGroup(await api('answerPrayer', { groupId: state.group.id, prayerId: d.id, body })); },
   deletePrayer: async (d) => { if (confirm('이 기도제목을 삭제할까요?')) drawGroup(await api('deletePrayer', { groupId: state.group.id, prayerId: d.id })); },
-  leaveGroup: async () => { if (confirm('부서에서 나갈까요? 내가 남긴 기도제목도 지워집니다.')) { await api('leaveGroup', { groupId: state.group.id }); await home(); } },
+  leaveGroup: async () => { if (confirm('공동체에서 나갈까요? 내가 남긴 기도제목도 지워집니다.')) { await api('leaveGroup', { groupId: state.group.id }); await home(); } },
   deleteGroup: async () => {
-    const typed = prompt(`부서의 모든 기도와 나눔이 영구 삭제됩니다. 계속하려면 부서 이름 "${state.group.name}"을 입력해주세요.`);
-    if (typed) { await api('deleteGroup', { groupId: state.group.id, confirm: typed }); await home(); toast('부서를 삭제했습니다.'); }
+    const typed = prompt(`공동체의 모든 기도와 나눔이 영구 삭제됩니다. 계속하려면 공동체 이름 "${state.group.name}"을 입력해주세요.`);
+    if (typed) { await api('deleteGroup', { groupId: state.group.id, confirm: typed }); await home(); toast('공동체를 삭제했습니다.'); }
   },
   copy: async (d) => { await navigator.clipboard.writeText(d.text); toast('복사했습니다.'); }
 };
 const forms = {
-  createGame: async ({ type, title, passage, question }) => openMeeting(await api('createMeeting', { groupId: state.group.id, type, title, passage, question, ...GAMES[type].data(new FormData(app.querySelector('form'))) })),
+  createGame: async ({ type, title, passage, question }) => openMeeting(await api('createMeeting', { groupId: state.group.id, type, title, passage, question, audience: ['중등부', '고등부'].includes(state.group.dept) ? '청소년' : '일반', ...GAMES[type].data(new FormData(app.querySelector('form'))) })),
   createBingo: async ({ title, passage, question, teams, ...v }) => openMeeting(await api('createMeeting', { groupId: state.group.id, type: 'bingo', title, passage, question,
     teams: Number(teams), missions: PACKS[0].missions.map((_, i) => v['mission' + i]) })),
-  joinGroup: async (v) => { await api('joinGroup', v); await home(); toast('가입을 요청했습니다. 선생님이 승인하면 들어갈 수 있어요.'); },
+  joinGroup: async (v) => { await api('joinGroup', v); await home(); toast('가입을 요청했습니다. 리더가 승인하면 들어갈 수 있어요.'); },
   createGroup: async (v) => openGroup((await api('createGroup', v)).id),
   addPrayer: async (v) => { const r = await api('addPrayer', { groupId: state.group.id, ...v }); drawGroup(r.group, r.help); },
   createMeeting: async ({ count, difficulty, ...v }) => openMeeting(await api('createMeeting', { groupId: state.group.id, ...v,
-    quiz: { count: Number(count), difficulty, audience: state.group.dept === '청년부' ? '일반' : '청소년' } }))
+    quiz: { count: Number(count), difficulty, audience: ['중등부', '고등부'].includes(state.group.dept) ? '청소년' : '일반' } }))
 };
 app.addEventListener('click', (event) => {
   const move = event.target.closest('[data-act]');
@@ -229,10 +246,11 @@ app.addEventListener('submit', (event) => {
   const form = event.target;
   run(form.querySelector('[type=submit]'), () => forms[form.dataset.form](Object.fromEntries(new FormData(form))));
 });
-back.addEventListener('click', () => run(null, home));
+back.addEventListener('click', () => { state.wanted = ''; run(null, home); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.screen === 'meeting') pollMeeting(); });
 onAuthStateChanged(auth, async (user) => {
   if (!user) { loginScreen(); return; }
+  state.wanted = readWanted();
   const id = new URL(location.href).searchParams.get('id');
   try { if (id) await openGroup(id); else await home(); }
   catch (error) {
