@@ -17,3 +17,8 @@ html[data-theme="dark"]{--bg:#101513;--paper:#181f1c;--ink:#edf1ef;--text:#edf1e
   .ib .icon{width:22px;height:22px}
   .ib-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
+/* 글씨 크기: 내 정보에서 고릅니다. 기본은 중간이며, 멀리서 보는 진행 화면은 줄이지 않습니다. */
+:root{--fs:.92}html[data-text="small"]{--fs:.85}html[data-text="large"]{--fs:1.1}
+@media(min-width:900px){html:not([data-text="large"]) body.hosting{--fs:1}}
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 확대합니다. */
+@media(pointer:coarse){html input:not([type=checkbox]):not([type=radio]),html select,html textarea{font-size:max(16px,calc(16px*var(--fs)))}}

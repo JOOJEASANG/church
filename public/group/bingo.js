@@ -1,4 +1,4 @@
-// 미션 빙고: 미션 묶음과 학생·진행 화면 조각
+// 미션 빙고: 미션 묶음과 멤버·진행 화면 조각
 import { esc, icon, iconLabel } from '/group/ui.js';
 
 export const PACKS = [
@@ -28,35 +28,35 @@ const record = (t) => `${t.lines}줄 · ${t.done}칸`;
 const ranked = (teams) => [...teams].sort((a, b) => a.rank - b.rank || a.no - b.no);
 export const teamBoard = (teams, mine = 0) => ranked(teams).map((t) => `<div class="board-row${t.no === mine ? ' mine' : ''}"><b>${t.done ? t.rank : '-'}</b><span>${t.no}조${t.no === mine ? ' (우리 조)' : ''}</span><strong>${record(t)}</strong></div>`).join('');
 
-/* ---------- 학생 ---------- */
+/* ---------- 멤버 ---------- */
 const teamButtons = (v) => `<div class="team-pick" role="group" aria-label="조 선택">${v.bingo.teams.map((t) => `<button type="button" data-team="${t.no}" aria-pressed="${t.no === v.bingo.team}"><b>${t.no}조</b><small>${t.size}명</small></button>`).join('')}</div>`;
 export function teamPicker(v) {
   return `<section class="account-panel center"><h1>${esc(v.name)}님은 ${v.bingo.team}조예요</h1><p>다른 조라면 눌러서 바꿔주세요.</p>
     ${teamButtons(v)}
-    <p class="helper-note">선생님이 시작하면 미션이 나타납니다.</p></section>`;
+    <p class="helper-note">리더가 시작하면 미션이 나타납니다.</p></section>`;
 }
 export function missionScreen(v, selected) {
   const mine = v.bingo.teams.find((t) => t.no === v.bingo.team), state = mine.cells[selected];
   const panel = selected == null ? '<p>미션을 누르고 조원들과 함께 해보세요.</p>'
-    : `<h2>${esc(v.bingo.missions[selected])}</h2>${state === 'done' ? '<p>선생님이 확인했어요!</p>' : state === 'pending' ? '<p>선생님께 확인을 요청했어요. 선생님께 보여주세요.</p>' : `<button type="button" class="primary-btn" data-mission="${selected}">우리 조가 해냈어요</button>`}`;
+    : `<h2>${esc(v.bingo.missions[selected])}</h2>${state === 'done' ? '<p>리더가 확인했어요!</p>' : state === 'pending' ? '<p>리더에게 확인을 요청했어요. 리더에게 보여주세요.</p>' : `<button type="button" class="primary-btn" data-mission="${selected}">우리 조가 해냈어요</button>`}`;
   return `<div class="play-top"><span>${mine.no}조 · ${mine.names.map(esc).join(', ')}</span><strong>${record(mine)}</strong></div>
     ${mine.lines ? `<p class="bingo-shout" role="status">${mine.done === 9 ? '모든 미션을 해냈어요!' : `빙고 ${mine.lines}줄!`}</p>` : ''}
     <div class="bingo-board">${v.bingo.missions.map((m, i) => `<button type="button" class="bingo-cell ${mine.cells[i]}" data-cell="${i}" aria-pressed="${selected === i}"><span>${esc(m)}</span>${mine.cells[i] ? `<small>${mine.cells[i] === 'done' ? icon('check') : ''}${stateText[mine.cells[i]]}</small>` : ''}</button>`).join('')}</div>
     <section class="account-panel center bingo-panel" aria-live="polite">${panel}</section>
     <details class="account-panel"><summary>조별 현황 · 조 바꾸기</summary><div class="board">${teamBoard(v.bingo.teams, mine.no)}</div>${teamButtons(v)}</details>
-    <p class="helper-note center">사진은 사이트에 올리지 않아요. 찍었다면 화면을 선생님께 보여주세요.</p>`;
+    <p class="helper-note center">사진은 사이트에 올리지 않아요. 찍었다면 화면을 리더에게 보여주세요.</p>`;
 }
 export const bingoResult = (v) => {
   const mine = v.bingo.teams.find((t) => t.no === v.bingo.team);
   return `<section class="account-panel center"><span class="overline">미션 빙고 결과</span><h1>${mine.no}조 · 빙고 ${mine.lines}줄</h1><div class="board">${teamBoard(v.bingo.teams, mine.no)}</div></section>`;
 };
 
-/* ---------- 진행하는 선생님 ---------- */
+/* ---------- 진행하는 리더 ---------- */
 export const teamNames = (teams) => `<div class="team-names">${teams.map((t) => `<div><b>${t.no}조</b><span>${t.names.map(esc).join(', ') || '아직 없음'}</span></div>`).join('')}</div>`;
 export function hostBingo(b, actions) {
   const mark = (label, r, done, kind) => `<button type="button" class="${kind}" data-do="bingoMark" data-team="${r.team}" data-cell="${r.cell}" data-done="${done ? 1 : ''}">${label}</button>`;
   return `<div class="host-grid"><section>
-      <section class="account-panel"><h2>확인을 기다리는 미션 ${b.requests.length}개</h2>${b.requests.map((r) => `<div class="request-row"><span><b>${r.team}조</b> ${esc(b.missions[r.cell])}<small>${esc(r.name)}</small></span><span class="group-actions">${mark(iconLabel('check', '확인'), r, true, 'primary-btn ib').replace('<button ', '<button title="확인" ')}${mark('다시', r, false, 'outline-btn')}</span></div>`).join('') || '<p class="helper-note">학생이 "해냈어요"를 누르면 여기에 나타납니다.</p>'}</section>
+      <section class="account-panel"><h2>확인을 기다리는 미션 ${b.requests.length}개</h2>${b.requests.map((r) => `<div class="request-row"><span><b>${r.team}조</b> ${esc(b.missions[r.cell])}<small>${esc(r.name)}</small></span><span class="group-actions">${mark(iconLabel('check', '확인'), r, true, 'primary-btn ib').replace('<button ', '<button title="확인" ')}${mark('다시', r, false, 'outline-btn')}</span></div>`).join('') || '<p class="helper-note">멤버가 "해냈어요"를 누르면 여기에 나타납니다.</p>'}</section>
       <ol class="mission-list">${b.missions.map((m) => `<li>${esc(m)}</li>`).join('')}</ol></section>
     <section><div class="team-boards">${b.teams.map((t) => `<article class="account-panel"><div class="play-top"><b>${t.no}조</b><strong>${record(t)}</strong></div><div class="mini-board">${t.cells.map((s, i) => `<button type="button" class="${s}" data-do="bingoMark" data-team="${t.no}" data-cell="${i}" data-done="${s === 'done' ? '' : 1}" data-ask="1" title="${esc(b.missions[i])}" aria-label="${t.no}조 ${i + 1}번 ${stateText[s]}">${s === 'done' ? icon('check') : i + 1}</button>`).join('')}</div></article>`).join('')}</div>
       <p class="helper-note">칸을 눌러 직접 채우거나 되돌릴 수 있습니다.</p></section></div>

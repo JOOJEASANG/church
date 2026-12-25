@@ -10,7 +10,7 @@ import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/
 const callHub=httpsCallable(getFunctions(app,'asia-northeast3'),'communityHub',{timeout:45000});
 const deleteMyAccount=httpsCallable(getFunctions(app,'asia-northeast3'),'deleteMyAccount',{timeout:120000});
 const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],popular:[],notices:{items:[],unread:0},feed:{items:null,next:null,q:''},loaded:false,postId:null,comments:[],installEvent:null,signingUp:false};
-// 부서 화면에서 로그인하러 온 경우 로그인 창을 열고, 끝나면 돌려보냅니다.
+// 공동체 화면에서 로그인하러 온 경우 로그인 창을 열고, 끝나면 돌려보냅니다.
 let groupLogin=new URL(location.href).searchParams.get('login')==='1';
 const $=(s,p=document)=>p.querySelector(s),$$=(s,p=document)=>[...p.querySelectorAll(s)];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');

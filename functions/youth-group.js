@@ -1,5 +1,5 @@
 'use strict';
-/* 중·고·청년부 모임: 부서 방, 가입 없는 퀴즈 참여, 게임 뒤 나눔, 부서 기도.
+/* 공동체 모임: 공동체 방, 가입 없는 퀴즈 참여, 게임 뒤 나눔, 공동체 기도.
  * 모든 youth* 경로는 클라이언트 직접 접근이 막혀 있고 이 함수만 읽고 씁니다. */
 const crypto = require('node:crypto');
 const QRCode = require('qrcode');
@@ -11,7 +11,7 @@ const { gameOf } = require('./games/index.js');
 const battle = require('./youth-battle.js');
 const { member, quota, personalContact } = require('./community-hub.js')._shared;
 
-const DEPTS = ['중등부', '고등부', '청년부', '연합'];
+const DEPTS = ['구역·소그룹', '장년부', '청년부', '고등부', '중등부', '가정', '친구 모임', '연합'];
 const PLAY_URL = 'https://church-korea.web.app/play/';
 const MEETING_MS = 24 * 60 * 60 * 1000;
 const MAX_MEMBERS = 200;
@@ -51,24 +51,24 @@ async function claimCode(root, length, value) {
   return bad('코드를 만들지 못했습니다. 다시 시도해주세요.', 'resource-exhausted');
 }
 
-/* ---------- 부서 ---------- */
+/* ---------- 공동체 ---------- */
 const active = (group) => Object.entries(obj(group.members)).filter(([, m]) => m.status === 'active');
 const teachers = (group) => active(group).filter(([, m]) => m.role === 'teacher');
-// "선생님께만" 글은 교사 한 명만 보는 일이 없도록 교사가 둘 이상일 때만 받습니다.
+// "리더에게만" 글은 리더 한 명만 보는 일이 없도록 리더가 둘 이상일 때만 받습니다.
 const teacherNotes = (group) => teachers(group).length >= 2;
 
 async function groupFor(uid, groupId, teacherOnly = false) {
   const gid = id(groupId);
   const group = await read(`youthGroups/${gid}`);
   const me = group?.members?.[uid];
-  if (!me) bad('이 부서의 구성원이 아닙니다.', 'permission-denied');
-  if (me.status !== 'active') bad('선생님의 승인을 기다리고 있습니다.', 'permission-denied');
-  if (teacherOnly && me.role !== 'teacher') bad('선생님만 할 수 있습니다.', 'permission-denied');
+  if (!me) bad('이 공동체의 구성원이 아닙니다.', 'permission-denied');
+  if (me.status !== 'active') bad('리더의 승인을 기다리고 있습니다.', 'permission-denied');
+  if (teacherOnly && me.role !== 'teacher') bad('리더만 할 수 있습니다.', 'permission-denied');
   return { gid, group, me };
 }
 function visibility(group, value) {
   if (value !== 'teachers') return 'group';
-  if (!teacherNotes(group)) bad('교사가 두 명 이상 등록된 뒤에 선생님께만 보낼 수 있습니다.', 'failed-precondition');
+  if (!teacherNotes(group)) bad('리더가 두 명 이상 등록된 뒤에 리더에게만 보낼 수 있습니다.', 'failed-precondition');
   return 'teachers';
 }
 async function collectGroup(updates, gid, group) {
@@ -85,7 +85,7 @@ async function collectGroup(updates, gid, group) {
     updates[`youthNotes/${mid}`] = null;
   }
 }
-/** 회원 탈퇴 때 호출됩니다. 맡은 부서는 다른 교사에게 넘기고, 교사가 없으면 부서를 지웁니다. */
+/** 회원 탈퇴 때 호출됩니다. 맡은 공동체는 다른 리더에게 넘기고, 리더가 없으면 공동체를 지웁니다. */
 async function collectYouthDeletes(updates, uid) {
   for (const gid of Object.keys(obj(await read(`youthUserGroups/${uid}`)))) {
     const group = await read(`youthGroups/${gid}`);
@@ -203,7 +203,7 @@ async function gameHost(uid, d) {
   if (d.act === 'drop' && meeting.game.players?.[d.id]) await ref(`youthGuests/${id(d.id)}`).remove();
   return hostView(uid, mid);
 }
-/** 기기를 바꾸거나 기록을 지운 학생이 같은 자리로 돌아오게 합니다. 이전 기기의 참가 정보는 쓸 수 없게 됩니다. */
+/** 기기를 바꾸거나 기록을 지운 멤버가 같은 자리로 돌아오게 합니다. 이전 기기의 참가 정보는 쓸 수 없게 됩니다. */
 async function gameRejoin(uid, d) {
   const mid = id(d.meetingId), guestId = id(d.id);
   const { meeting } = await meetingForTeacher(uid, mid), path = `youthGuests/${guestId}`, guest = await read(path);
@@ -254,7 +254,7 @@ async function advance(uid, d) {
   const host = { uid: meeting.hostUid };
   const target = { roomId: meeting.quizRoomId };
   const room = await quiz.roomById(meeting.quizRoomId);
-  // 두 번 눌리거나 다른 교사가 먼저 넘긴 경우 문제를 건너뛰지 않게 합니다.
+  // 두 번 눌리거나 다른 리더가 먼저 넘긴 경우 문제를 건너뛰지 않게 합니다.
   const current = meeting.status === 'quiz' && Number(d.index) === Number(room.currentIndex);
   if (step === 'start') {
     if (meeting.status !== 'lobby') return hostView(uid, mid);
@@ -274,7 +274,7 @@ async function advance(uid, d) {
   return hostView(uid, mid);
 }
 
-/** 교사가 미션을 확인하거나(done) 되돌립니다. 요청이 없어도 직접 채울 수 있습니다. */
+/** 리더가 미션을 확인하거나(done) 되돌립니다. 요청이 없어도 직접 채울 수 있습니다. */
 async function bingoMark(uid, d) {
   const mid = id(d.meetingId);
   const { meeting } = await meetingForTeacher(uid, mid);
@@ -308,7 +308,7 @@ async function playJoin(d) {
   const meeting = await meetingById(mid);
   if (meeting.status === 'closed') bad('이미 끝난 모임입니다.', 'failed-precondition');
   const rule = gameOf(meeting.type), limit = Math.min(MAX_GUESTS, rule?.max || MAX_GUESTS);
-  if (rule?.closed && meeting.status !== 'lobby') bad('이미 짝을 정해서 새로 들어올 수 없어요. 선생님께 말씀해주세요.', 'failed-precondition');
+  if (rule?.closed && meeting.status !== 'lobby') bad('이미 짝을 정해서 새로 들어올 수 없어요. 리더에게 말씀해주세요.', 'failed-precondition');
   // 정원과 별명을 한 번에 확보해 동시에 들어와도 겹치지 않게 합니다.
   const key = hash(name.toLocaleLowerCase('ko-KR').replace(/\s+/g, '')).slice(0, 24);
   let full = false;
@@ -362,7 +362,7 @@ async function shareView(guest, meeting, group) {
 }
 async function bingoView(guestId, guest, meeting, group) {
   const people = bingo.players(meeting.bingo), team = people.find((p) => p.id === guestId)?.team || 1;
-  // 다른 조 학생의 별명은 보내지 않습니다.
+  // 다른 조 멤버의 별명은 보내지 않습니다.
   const list = bingo.teams(meeting.bingo).map(({ names, ...t }) => ({ ...t, size: names.length, ...(t.no === team ? { names } : {}) }));
   const view = { type: 'bingo', status: meeting.status, title: meeting.title, groupName: group?.name || '', name: guest.name, players: people.length,
     bingo: { team, teams: list, missions: meeting.status === 'lobby' ? [] : meeting.bingo.missions } };
@@ -382,7 +382,7 @@ async function playGame(d) {
     await battle.answer(meeting.game.battle, guestId, d);
     return { view: await playView(guestId, guest) };
   }
-  if (!game || meeting.status !== 'game') bad(meeting.status === 'lobby' ? '선생님이 시작하면 할 수 있어요.' : '놀이가 끝났습니다.', 'failed-precondition');
+  if (!game || meeting.status !== 'game') bad(meeting.status === 'lobby' ? '리더가 시작하면 할 수 있어요.' : '놀이가 끝났습니다.', 'failed-precondition');
   await changeGame(guest.meetingId, (now) => {
     if (!now.players?.[guestId]) bad('다시 참가해주세요.', 'failed-precondition');
     return game.playAct(now, guestId, d, Date.now());
@@ -410,7 +410,7 @@ async function playTeam(d) {
 }
 async function playMission(d) {
   const { guestId, guest, meeting, path } = await bingoGuest(d);
-  if (meeting.status !== 'bingo') bad('선생님이 시작하면 미션을 할 수 있습니다.', 'failed-precondition');
+  if (meeting.status !== 'bingo') bad('리더가 시작하면 미션을 할 수 있습니다.', 'failed-precondition');
   const cell = cellNo(d.cell), team = Number(meeting.bingo.players?.[guestId]?.team);
   // 같은 조 친구가 먼저 보냈으면 그대로 둡니다.
   await ref(`${path}/cells/${teamNo(team, meeting)}/${cell}`).transaction(
@@ -484,8 +484,8 @@ async function memberAction(m, action, d) {
       return { nickname: m.nickname, groups: groups.filter(Boolean) };
     }
     case 'createGroup': {
-      const name = text(d.name, 2, 30, '부서 이름'), display = text(d.displayName, 1, 20, '부서에서 쓸 이름');
-      if (!DEPTS.includes(d.dept)) bad('부서를 선택해주세요.');
+      const name = text(d.name, 2, 30, '공동체 이름'), display = text(d.displayName, 1, 20, '공동체에서 쓸 이름');
+      if (!DEPTS.includes(d.dept)) bad('공동체를 선택해주세요.');
       await quota(uid, 'youthGroup', 3);
       const gid = ref('youthGroups').push().key;
       const inviteCode = await claimCode('youthGroupCodes', 8, gid);
@@ -497,13 +497,13 @@ async function memberAction(m, action, d) {
       return { id: gid };
     }
     case 'joinGroup': {
-      const code = String(d.code ?? '').trim().toUpperCase(), display = text(d.displayName, 1, 20, '부서에서 쓸 이름');
+      const code = String(d.code ?? '').trim().toUpperCase(), display = text(d.displayName, 1, 20, '공동체에서 쓸 이름');
       if (!/^[A-Z0-9]{8}$/.test(code)) bad('초대 코드 8자리를 입력해주세요.');
       await quota(uid, 'youthJoin', 20);
       const gid = await read(`youthGroupCodes/${code}`);
       if (!gid) bad('초대 코드를 확인해주세요.', 'not-found');
       const group = await read(`youthGroups/${gid}`);
-      if (Object.keys(obj(group.members)).length >= MAX_MEMBERS) bad('부서 인원이 가득 찼습니다.', 'resource-exhausted');
+      if (Object.keys(obj(group.members)).length >= MAX_MEMBERS) bad('공동체 인원이 가득 찼습니다.', 'resource-exhausted');
       await ref(`youthGroups/${gid}/members/${uid}`).transaction(
         (now) => (now ? undefined : { name: display, role: 'student', status: 'pending', joinedAt: Date.now() }), undefined, false);
       await ref(`youthUserGroups/${uid}/${gid}`).set(true);
@@ -514,30 +514,30 @@ async function memberAction(m, action, d) {
       const { gid, group } = await groupFor(uid, d.groupId, true);
       const target = id(d.uid), person = group.members?.[target];
       if (!person) bad('구성원을 찾지 못했습니다.', 'not-found');
-      if (target === group.ownerUid) bad('부서를 만든 선생님은 바꿀 수 없습니다.', 'failed-precondition');
+      if (target === group.ownerUid) bad('공동체를 만든 리더는 바꿀 수 없습니다.', 'failed-precondition');
       const owner = group.ownerUid === uid;
       if (d.change === 'approve') await ref(`youthGroups/${gid}/members/${target}/status`).set('active');
       else if (d.change === 'teacher' || d.change === 'student') {
-        if (!owner) bad('교사 지정은 부서를 만든 선생님만 할 수 있습니다.', 'permission-denied');
+        if (!owner) bad('리더 지정은 공동체를 만든 리더만 할 수 있습니다.', 'permission-denied');
         if (person.status !== 'active') bad('먼저 가입을 승인해주세요.', 'failed-precondition');
         await ref(`youthGroups/${gid}/members/${target}/role`).set(d.change);
       } else if (d.change === 'remove') {
-        if (person.role === 'teacher' && !owner) bad('교사는 부서를 만든 선생님만 내보낼 수 있습니다.', 'permission-denied');
+        if (person.role === 'teacher' && !owner) bad('리더는 공동체를 만든 리더만 내보낼 수 있습니다.', 'permission-denied');
         const updates = {}; await collectLeave(updates, gid, target); await ref('/').update(updates);
       } else bad('지원하지 않는 변경입니다.');
       return groupView(uid, gid);
     }
     case 'leaveGroup': {
       const gid = id(d.groupId), group = await read(`youthGroups/${gid}`);
-      if (!group?.members?.[uid]) bad('이 부서의 구성원이 아닙니다.', 'permission-denied');
-      if (group.ownerUid === uid) bad('부서를 만든 선생님은 나갈 수 없습니다. 부서를 삭제해주세요.', 'failed-precondition');
+      if (!group?.members?.[uid]) bad('이 공동체의 구성원이 아닙니다.', 'permission-denied');
+      if (group.ownerUid === uid) bad('공동체를 만든 리더는 나갈 수 없습니다. 공동체를 삭제해주세요.', 'failed-precondition');
       const updates = {}; await collectLeave(updates, gid, uid); await ref('/').update(updates);
       return { ok: true };
     }
     case 'deleteGroup': {
       const { gid, group } = await groupFor(uid, d.groupId, true);
-      if (group.ownerUid !== uid) bad('부서를 만든 선생님만 삭제할 수 있습니다.', 'permission-denied');
-      if (String(d.confirm ?? '').trim() !== group.name) bad('부서 이름을 정확히 입력해주세요.');
+      if (group.ownerUid !== uid) bad('공동체를 만든 리더만 삭제할 수 있습니다.', 'permission-denied');
+      if (String(d.confirm ?? '').trim() !== group.name) bad('공동체 이름을 정확히 입력해주세요.');
       const updates = {}; await collectGroup(updates, gid, group); await ref('/').update(updates);
       return { ok: true };
     }
@@ -564,7 +564,7 @@ async function memberAction(m, action, d) {
       open.forEach((child) => { if (child.val().status !== 'closed' && aside(child.val().type) === aside(d.type)) stale.push([child.key, child.val()]); });
       for (const [mid, meeting] of stale) await closeMeeting(mid, meeting);
       const room = isBingo || game || isBattle ? null : await quiz.roomCreate({ uid, name: m.nickname }, { ...obj(d.quiz), title });
-      // 진행하는 교사는 순위에 넣지 않습니다.
+      // 진행하는 리더는 순위에 넣지 않습니다.
       if (room) await ref(`quizV2CompetitionRooms/${room.roomId}/participants/${uid}`).remove();
       const mid = ref('youthMeetings').push().key, now = Date.now(), expiresAt = now + MEETING_MS * (game?.daysOf?.(gameState) || game?.days || 1);
       const code = await claimCode('youthMeetingCodes', 6, { meetingId: mid, expiresAt });

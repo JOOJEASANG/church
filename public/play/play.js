@@ -1,4 +1,4 @@
-// 학생 참여 화면. 로그인·분석 도구를 쓰지 않으려고 Firebase SDK 없이 서버 함수만 호출합니다.
+// 멤버 참여 화면. 로그인·분석 도구를 쓰지 않으려고 Firebase SDK 없이 서버 함수만 호출합니다.
 import { esc, toast, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
 import { teamPicker, missionScreen, bingoResult } from '/group/bingo.js';
 import { GAMES, gameResult, syncClock, drawKey } from '/group/games.js';
@@ -51,7 +51,7 @@ function questionScreen(v) {
     <h1 class="play-question">${esc(q.question)}</h1>
     <div class="quiz-options">${q.options.map((o, i) => `<button type="button" class="quiz-option${s?.answer === i ? ' correct' : ''}${chosen === i ? ' chosen' : ''}" data-answer="${i}" ${v.me.answered || s ? 'disabled' : ''}><b>${optionLetter(i)}</b><span>${esc(o)}</span></button>`).join('')}</div>
     ${s ? `<div class="account-panel solution"><strong>${chosen === s.answer ? '맞혔어요!' : `정답은 ${optionLetter(s.answer)}`}</strong><p>${esc(s.explanation)}</p><small>${esc(s.reference)}</small></div>`
-      : `<p class="helper-note center">${v.me.answered ? '답을 보냈어요. 선생님이 정답을 열 때까지 기다려주세요.' : '빨리 맞힐수록 점수가 높아요.'}</p>`}`;
+      : `<p class="helper-note center">${v.me.answered ? '답을 보냈어요. 리더가 정답을 열 때까지 기다려주세요.' : '빨리 맞힐수록 점수가 높아요.'}</p>`}`;
 }
 function shareScreen(v) {
   return `${v.game ? gameResult(v) : v.bingo ? bingoResult(v) : `<section class="account-panel center"><span class="overline">퀴즈 결과</span><h1>${v.me.rank}등 · ${v.me.score}점</h1><div class="board">${boardRows(v.quiz.board)}</div></section>`}
@@ -60,7 +60,7 @@ function shareScreen(v) {
     ${v.notesLeft ? `<form class="account-panel" id="noteForm">
       <div class="choice-row" role="radiogroup" aria-label="종류"><label><input type="radio" name="kind" value="reflection" checked><span>나눔</span></label><label><input type="radio" name="kind" value="prayer"><span>기도제목</span></label></div>
       <label class="field"><span class="sr-only">내용</span><textarea class="input" name="body" maxlength="300" minlength="2" rows="3" required placeholder="한 줄이어도 괜찮아요."></textarea></label>
-      <label class="field"><span>누구에게 보일까요?</span><select class="input" name="visibility"><option value="group">함께한 친구들과 선생님</option>${v.teacherNotes ? '<option value="teachers">선생님들께만</option>' : ''}</select></label>
+      <label class="field"><span>누구에게 보일까요?</span><select class="input" name="visibility"><option value="group">함께한 친구들과 리더</option>${v.teacherNotes ? '<option value="teachers">리더들에게만</option>' : ''}</select></label>
       <button class="primary-btn" type="submit">남기기 (${v.notesLeft}개 남음)</button></form>` : '<p class="helper-note center">소중한 나눔 고마워요.</p>'}
     <section><h2 class="group-heading">친구들의 나눔</h2><div id="noteList">${noteCards(v.notes)}</div></section>`;
 }
@@ -87,7 +87,7 @@ function draw(v) {
       app.innerHTML = head + missionScreen(v, state.cell);
       if (open) app.querySelector('details').open = true;
       if (focus) app.querySelector(`[data-cell="${focus}"]`)?.focus({ preventScroll: true });
-    } else if (v.status === 'lobby') app.innerHTML = head + `<section class="account-panel center"><h1>${esc(v.name)}님, 반가워요!</h1><p>선생님이 시작할 때까지 기다려주세요.</p><strong class="big-count">${v.players}명</strong><p>함께하고 있어요</p></section>`;
+    } else if (v.status === 'lobby') app.innerHTML = head + `<section class="account-panel center"><h1>${esc(v.name)}님, 반가워요!</h1><p>리더가 시작할 때까지 기다려주세요.</p><strong class="big-count">${v.players}명</strong><p>함께하고 있어요</p></section>`;
     else if (v.status === 'quiz' && v.quiz.question) app.innerHTML = head + questionScreen(v);
     else if (v.status === 'share') app.innerHTML = head + shareScreen(v);
     else if (v.status === 'closed') { save(null); app.innerHTML = head + '<section class="account-panel center"><h1>오늘도 함께해서 좋았어요</h1><p>모임이 끝났습니다. 다음에 또 만나요!</p><a class="primary-btn" href="/">처음으로</a></section>'; }
@@ -169,7 +169,7 @@ app.addEventListener('click', (event) => {
   if (team) act(team, async () => draw((await api('playTeam', { token: state.token, team: Number(team.dataset.team) })).view));
   if (mission) act(mission, async () => {
     draw((await api('playMission', { token: state.token, cell: Number(mission.dataset.mission) })).view);
-    toast('선생님께 확인을 요청했어요.');
+    toast('리더에게 확인을 요청했어요.');
   });
   const button = event.target.closest('[data-answer]');
   if (!button) return;
@@ -192,7 +192,7 @@ async function resume(code) {
   if (state.view && state.token) save({ ...load(), title: state.view.title, name: state.view.name });
   if (state.view && state.token && state.find) act(null, useFind);
 }
-// 선생님이 보여준 "다시 연결" QR
+// 리더가 보여준 "다시 연결" QR
 const moved = /^#resume=(guest-[0-9a-f]{18}\.[0-9a-f]{48})$/.exec(location.hash);
 if (moved && linkCode()) { state.code = linkCode(); save({ token: moved[1], title: '', name: '' }); }
 const query = new URL(location.href).searchParams, kept = Object.keys(rooms());
