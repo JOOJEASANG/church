@@ -498,6 +498,10 @@
         ]
       }
     },
+    "communityAmens": {
+      ".read": false,
+      ".write": false
+    },
     "communityReactions": {
       ".read": false,
       ".write": false

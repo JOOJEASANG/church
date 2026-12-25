@@ -507,6 +507,11 @@ async function collectCommunityDeletes(updates, uid) {
     collectUidMarkers(updates, 'communityReports', uid)
   ]);
   // 지워지는 댓글에 남은 신고·검토 기록도 함께 지웁니다.
+  (await db.ref('communityAmens').get()).forEach(day => { day.forEach(answer => {
+    const path = 'communityAmens/' + day.key + '/' + answer.key;
+    if (updates['communityComments/' + day.key + '/' + answer.key] === null) updates[path] = null;
+    else if (answer.child(uid).exists()) updates[path + '/' + uid] = null;
+  }); });
   const goneComments = Object.keys(updates).filter(path => /^communityComments\/[^/]+\/[^/]+$/.test(path)).map(path => path.split('/')[2]);
   for (const id of ownIds) goneComments.push(...Object.keys((await db.ref('communityComments/' + id).get()).val() || {}));
   for (const key of goneComments) for (const path of ['communityReports', 'communityReportCounts', 'communityModerationQueue']) updates[path + '/' + key] = null;

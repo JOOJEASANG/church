@@ -3,6 +3,7 @@ import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.12.1/f
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-functions.js';
 import { esc, iconLabel, toast, day, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
 import { PACKS, bingoForm, fillPack, teamNames, hostBingo, teamBoard } from '/group/bingo.js';
+import { quizPack } from '/group/quiz-pack.js';
 import { GAMES, gameBoard, sheetHtml, syncClock, drawKey } from '/group/games.js';
 
 const call = httpsCallable(getFunctions(firebaseApp, 'asia-northeast3'), 'youthGroup', { timeout: 45000 });
@@ -113,7 +114,7 @@ function newMeeting() {
     <div class="choice-row" role="group" aria-label="추천 주제">${PRESETS.map((x, i) => button(esc(x.title), 'preset', { index: i })).join('')}</div>
     ${field('모임 제목', 'title', 'minlength="2" maxlength="40"', p.title)}${field('말씀', 'passage', 'minlength="2" maxlength="60"', p.passage)}
     <label class="field"><span>나눔 질문</span><textarea class="input" name="question" rows="3" minlength="5" maxlength="200" required>${esc(p.question)}</textarea></label>
-    <div class="group-columns"><label class="field"><span>퀴즈 문제 수</span><select class="input" name="count"><option>5</option><option selected>10</option><option>15</option></select></label>
+    ${quizPack()}<div class="group-columns"><label class="field"><span>퀴즈 문제 수</span><select class="input" name="count"><option>5</option><option selected>10</option><option>15</option></select></label>
     <label class="field"><span>난이도</span><select class="input" name="difficulty"><option value="쉬움">쉬움</option><option value="전체" selected>골고루</option><option value="보통">보통</option></select></label></div>
     <div class="group-actions"><button class="primary-btn" type="submit">모임 열기</button>${button('취소', 'backToGroup')}</div>
     <p class="helper-note">이미 열린 모임이 있으면 마치고 새로 엽니다. 모임은 하루 동안 열어둘 수 있습니다.</p></form>`);
@@ -228,8 +229,8 @@ const forms = {
   joinGroup: async (v) => { await api('joinGroup', v); await home(); toast('가입을 요청했습니다. 리더가 승인하면 들어갈 수 있어요.'); },
   createGroup: async (v) => openGroup((await api('createGroup', v)).id),
   addPrayer: async (v) => { const r = await api('addPrayer', { groupId: state.group.id, ...v }); drawGroup(r.group, r.help); },
-  createMeeting: async ({ count, difficulty, ...v }) => openMeeting(await api('createMeeting', { groupId: state.group.id, ...v,
-    quiz: { count: Number(count), difficulty, audience: ['중등부', '고등부'].includes(state.group.dept) ? '청소년' : '일반' } }))
+  createMeeting: async ({ count, difficulty, pack, ...v }) => openMeeting(await api('createMeeting', { groupId: state.group.id, ...v,
+    quiz: { pack, count: Number(count), difficulty, audience: ['중등부', '고등부'].includes(state.group.dept) ? '청소년' : '일반' } }))
 };
 app.addEventListener('click', (event) => {
   const move = event.target.closest('[data-act]');

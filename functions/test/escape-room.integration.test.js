@@ -53,6 +53,26 @@ if (!active) {
     await deleteApp(app);
   });
 
+  test('제공 방탈출: 목록 → 풀이 → 탈출, 고치거나 지울 수 없음', async () => {
+    const rooms = require('../escape-ready.js');
+    await db.ref('users/' + guest).set({ displayName: '참가자', status: 'pending' });
+    const listed = (await req(guest, 'list')).rooms.filter(r => r.id.startsWith('ready-'));
+    assert.equal(listed.length, 3);
+    assert.ok(!JSON.stringify(listed).includes('가브리엘'));
+    for (const [roomId, room] of Object.entries(rooms)) {
+      const runId = (await req(guest, 'createRun', { roomId, mode: 'solo' })).run.id;
+      for (const s of room.steps) assert.equal((await req(guest, 'answer', { runId, stepId: s.id, answer: s.answer })).correct, true, s.title);
+      assert.equal((await req(guest, 'finish', { runId, finalAnswer: room.steps.map(s => s.fragment).join('') })).success, true);
+      assert.ok((await req(guest, 'leaderboard', { roomId })).ranks.length >= 1);
+      await db.ref('escapeRuns/' + runId).remove();
+    }
+    await db.ref('admins/' + third).set({ name: '운영자', role: 'super' });
+    await verifyFailure('failed-precondition', () => req(third, 'delete', { roomId: 'ready-star' }));
+    await verifyFailure('failed-precondition', () => req(third, 'moderate', { roomId: 'ready-star', hidden: true }));
+    await assert.rejects(() => req(third, 'save', { roomId: 'ready-star', title: '바꾸기', steps, published: true }));
+    assert.equal((await db.ref('escapeGames/ready-star').get()).exists(), false);
+    await db.ref('admins/' + third).remove();
+  });
   test('전체 흐름: 임시저장 → 공개 → 개인 탈출 → QR → 팀 협력 → 비공개 전환', async () => {
     await Promise.all([
       db.ref('users/' + creator).set({ displayName: '제작자', status: 'approved' }),

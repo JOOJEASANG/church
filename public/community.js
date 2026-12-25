@@ -5,6 +5,7 @@ import {
   updateProfile, signOut, sendPasswordResetEmail, GoogleAuthProvider,
   signInWithPopup, signInWithRedirect, getRedirectResult
 } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js';
+import { setupDaily } from '/daily.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-functions.js';
 
 const callHub=httpsCallable(getFunctions(app,'asia-northeast3'),'communityHub',{timeout:45000});
@@ -84,7 +85,8 @@ async function loadHome(){
   if(box.status==='fulfilled')state.notices=box.value;
   renderHome();renderNotices();
 }
-async function refresh(){await Promise.all([loadHome(),state.tab==='community'?loadFeed():null]);}
+const loadDaily=setupDaily({api,state,esc,ib,notice,requireUser,cleanError});
+async function refresh(){await Promise.all([loadHome(),loadDaily(),state.tab==='community'?loadFeed():null]);}
 function renderNotices(){
   const n=Number(state.notices.unread||0),badge=$('#noticeCount');
   $('#noticeBtn').hidden=!state.profile;badge.hidden=!n;badge.textContent=n>9?'9+':n;$('#noticeBtn').title=n?'알림 '+n+'개':'알림';
@@ -254,11 +256,11 @@ document.addEventListener('click',async ev=>{
       case 'deleteAccount':await doDeleteAccount();break;
       case 'react':{const id=state.postId;if(!id||!requireUser())break;const v=await api('react',{id});notice(v.added?'마음을 전했습니다.':'이미 참여한 게시물입니다.');closeDialog();await refresh();break;}
       case 'deletePost':{if(!state.postId||!confirm('이 게시물을 삭제하시겠습니까?'))break;await api('delete',{id:state.postId});closeDialog();await refresh();notice('삭제했습니다.');break;}
-      case 'reportPost':if(requireUser())await reportDialog(t.dataset.comment);break;
+      case 'reportPost':if(!requireUser())break;if(t.dataset.post)state.postId=t.dataset.post;await reportDialog(t.dataset.comment);break;
       case 'block':{
         if(!requireUser()||!confirm('이 사람의 글과 댓글이 나에게 보이지 않게 됩니다. 상대에게는 알리지 않아요. 차단할까요?'))break;
-        await api('block',{id:state.postId,commentId:t.dataset.comment||''});notice('차단했습니다. 내 정보에서 풀 수 있어요.');
-        if(t.dataset.comment)await refreshComments();else closeDialog();await refresh();break;}
+        await api('block',{id:t.dataset.post||state.postId,commentId:t.dataset.comment||''});notice('차단했습니다. 내 정보에서 풀 수 있어요.');
+        if(t.dataset.post){}else if(t.dataset.comment)await refreshComments();else closeDialog();await refresh();break;}
       case 'blocks':await blocksDialog();break;
       case 'unblock':await api('unblock',{id:t.dataset.id});await blocksDialog();await refresh();break;
       case 'moderatePost':{
