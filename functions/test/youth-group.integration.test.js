@@ -285,6 +285,52 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     assert.ok(answered.prayers.find((p) => p.id === target).answeredAt);
   });
 
+  test('출석과 성경읽기: 명단, 권한, 개인 링크, 정리', async () => {
+    const care = (uid, action, d = {}) => as(uid, action, { groupId: gid, ...d });
+    const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), ago = (n) => new Date(Date.parse(now) - n * 86400000).toISOString().slice(0, 10);
+    await fails('permission-denied', () => care(outsider, 'careView'));
+    for (const action of ['careAdd', 'careImport', 'careRename', 'careRemove', 'careAttend', 'careClearDay', 'carePlan', 'carePlanEnd', 'carePerson', 'careLink'])
+      await fails('permission-denied', () => care(student, action, { names: '별', person: 'xxxx' }));
+    let v = await care(owner, 'careAdd', { names: '별이\n바다, 하늘\n별이' });
+    assert.deepEqual(v.people.map((p) => p.name), ['바다', '별이', '하늘']);
+    await fails('invalid-argument', () => care(owner, 'careAdd', { names: '010-1234-5678' }));
+    const [sea, star, sky] = v.people.map((p) => p.id);
+    v = await care(owner, 'careImport');
+    assert.equal(v.people.length, 5, '이름이 같은 하늘은 계정과 잇습니다');
+    assert.equal(v.people.find((p) => p.id === sky).linked, true);
+    await fails('already-exists', () => care(owner, 'careImport'));
+    await care(owner, 'careAttend', { date: ago(7), marks: { [sea]: 'away', [star]: 'here', [sky]: 'late' } });
+    v = await care(second, 'careAttend', { date: now, marks: { [sea]: 'away', [star]: 'here' } });
+    assert.deepEqual([v.people.find((p) => p.id === sea).missed, v.days.length, v.days[0].here], [2, 2, 1]);
+    for (const bad of [{ date: ago(-1), marks: { [sea]: 'here' } }, { date: '2026-02-31', marks: { [sea]: 'here' } }, { date: now, marks: { [sea]: 'x' } }, { date: now, marks: {} }]) await fails('invalid-argument', () => care(owner, 'careAttend', bad));
+    await fails('not-found', () => care(owner, 'careAttend', { date: now, marks: { constructor: 'here' } }));
+    await fails('failed-precondition', () => care(student, 'careRead', { index: 0 }));
+    await fails('invalid-argument', () => care(owner, 'carePlan', { title: '거꾸로', from: '요한복음', to: '마가복음', perDay: 1, start: now }));
+    v = await care(owner, 'carePlan', { title: '마가복음', from: '마가복음', to: '마가복음', perDay: 1, start: ago(2) });
+    assert.deepEqual([v.plan.parts.length, v.plan.now, v.plan.parts[2]], [16, 2, '마가복음 3장']);
+    const key = { title: '마가복음', start: ago(2) };
+    const own = await care(student, 'careRead', { index: 2, ...key });
+    assert.deepEqual([own.teacher, own.mine.done, own.mine.attendance.late], [false, [2], 1]);
+    assert.ok(!JSON.stringify(own).includes('바다') && !('people' in own), '멤버는 남의 기록을 볼 수 없습니다');
+    await fails('permission-denied', () => care(student, 'careRead', { index: 2, person: star, ...key }));
+    await fails('invalid-argument', () => care(student, 'careRead', { index: 16, ...key }));
+    await fails('failed-precondition', () => care(student, 'careRead', { index: 1, title: '옛 표', start: now }));
+    const token = (await care(owner, 'careLink', { person: star })).url.split('#')[1];
+    const mine = await guest('readMark', { token, index: 0, ...key });
+    assert.deepEqual([mine.name, mine.done], ['별이', [0]]);
+    assert.ok(!JSON.stringify(mine).includes('바다'));
+    const again = (await care(owner, 'careLink', { person: star })).url.split('#')[1];
+    await fails('not-found', () => guest('readGet', { token }));
+    assert.equal((await guest('readGet', { token: again })).name, '별이');
+    assert.deepEqual((await care(owner, 'careRead', { person: star, index: 0, on: false, ...key })).done, []);
+    await care(owner, 'careRemove', { person: star });
+    await fails('not-found', () => guest('readGet', { token: again }));
+    const saved = (await db.ref('youthCare/' + gid).get()).val();
+    assert.ok(!JSON.stringify(saved).includes(star));
+    const last = (await care(owner, 'careLink', { person: sea })).url.split('#')[1];
+    assert.equal((await guest('readGet', { token: last })).name, '바다');
+  });
+
   test('탈퇴: 만든 교사가 떠나면 다른 교사에게 넘기고 본인 기도는 지운다', async () => {
     await as(owner, 'addPrayer', { groupId: gid, body: '떠나는 교사의 기도', visibility: 'group' });
     await deleteMyAccount.run({ auth: { uid: owner }, data: { confirmation: '삭제' } });
@@ -292,8 +338,10 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     assert.equal(group.owner, true);
     assert.ok(!group.prayers.some((p) => p.body === '떠나는 교사의 기도'));
     await as(student, 'leaveGroup', { groupId: gid });
+    assert.ok(!(await as(second, 'careView', { groupId: gid })).people.some((p) => p.name === '하늘'));
     await deleteMyAccount.run({ auth: { uid: second }, data: { confirmation: '삭제' } });
-    for (const path of ['youthGroups', 'youthPrayers']) assert.equal((await db.ref(`${path}/${gid}`).get()).exists(), false);
+    assert.ok(!JSON.stringify((await db.ref('youthCareLinks').get()).val() || {}).includes(gid));
+    for (const path of ['youthGroups', 'youthPrayers', 'youthCare']) assert.equal((await db.ref(`${path}/${gid}`).get()).exists(), false);
     assert.equal((await db.ref('youthMeetings').orderByChild('groupId').equalTo(gid).get()).exists(), false);
   });
 

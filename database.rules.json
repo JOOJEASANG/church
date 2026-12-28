@@ -557,6 +557,14 @@
       ".read": false,
       ".write": false
     },
+    "youthCare": {
+      ".read": false,
+      ".write": false
+    },
+    "youthCareLinks": {
+      ".read": false,
+      ".write": false
+    },
     "youthGroups": {
       ".read": false,
       ".write": false

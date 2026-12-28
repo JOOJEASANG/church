@@ -3,6 +3,7 @@ import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.12.1/f
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.12.1/firebase-functions.js';
 import { esc, iconLabel, toast, day, helpBox, noteCards, boardRows, optionLetter } from '/group/ui.js';
 import { PACKS, bingoForm, fillPack, teamNames, hostBingo, teamBoard } from '/group/bingo.js';
+import { careScreens } from '/group/care.js';
 import { quizPack } from '/group/quiz-pack.js';
 import { GAMES, gameBoard, sheetHtml, syncClock, drawKey } from '/group/games.js';
 
@@ -88,6 +89,7 @@ function drawGroup(g, help = false) {
     ${teacher ? `<section class="account-panel"><div class="section-head"><div><h2>모임 열기</h2><p>퀴즈, 빙고, 보물찾기 같은 놀이로 함께 웃고, 말씀을 나눕니다.</p></div>${button('모임 준비하기', 'newMeeting', {}, 'primary-btn')}</div>
       <p>멤버 계정 초대 코드 <strong class="invite">${esc(g.inviteCode)}</strong> ${iconButton('copy', '초대 코드 복사', 'copy', { text: g.inviteCode }, 'text-btn')}</p>
       ${g.teacherNotes ? '' : '<p class="group-alert">리더가 두 명 이상이면 멤버가 "리더들에게만" 글을 보낼 수 있습니다. 함께 섬기는 리더를 초대해주세요.</p>'}</section>` : ''}
+    <section class="account-panel"><div class="section-head"><div><h2>${teacher ? '출석과 성경읽기' : '성경읽기'}</h2><p>${teacher ? '명단을 만들어 출석을 체크하고, 함께 읽을 성경을 정해 살펴봅니다.' : '우리 공동체가 함께 읽는 성경과 내 출석을 볼 수 있어요.'}</p></div>${button('열기', 'care', {}, 'primary-btn')}</div></section>
     <div class="group-columns wide"><section><h2 class="group-heading">기도</h2>
       <form class="account-panel" data-form="addPrayer"><label class="field"><span class="sr-only">기도제목</span><textarea class="input" name="body" rows="2" minlength="2" maxlength="500" required placeholder="함께 기도할 제목을 적어주세요."></textarea></label>
         <div class="group-actions"><select class="input" name="visibility" aria-label="공개 범위"><option value="group">공동체 모두에게</option>${g.teacherNotes ? '<option value="teachers">리더들에게만</option>' : ''}</select><button class="primary-btn" type="submit">나누기</button></div></form>
@@ -180,7 +182,7 @@ async function run(control, work) {
 }
 const actions = {
   open: (d) => openGroup(d.id),
-  backToGroup: () => openGroup(state.group?.id || state.meeting?.groupId),
+  backToGroup: () => care.canLeave() && openGroup(state.group?.id || state.meeting?.groupId),
   newMeeting: (d) => (d.kind === 'bingo' ? newBingo() : GAMES[d.kind] ? newGame(d.kind) : newMeeting()),
   fillVerse: (d) => GAMES.treasure.fill(app.querySelector('form'), Number(d.index)),
   gameSheet: async () => { const { id } = state.meeting, sheet = await api('gameSheet', { meetingId: id }); show('sheet', sheetHtml(sheet)); },
@@ -209,15 +211,15 @@ const actions = {
     if (state.screen === 'meeting') drawMeeting(await api('meeting', { meetingId: d.meeting })); else await openGroup(state.group.id);
   },
   setMember: async (d) => {
-    if (d.change === 'remove' && !confirm(`${d.name}님을 내보낼까요? 남긴 기도제목도 지워집니다.`)) return;
+    if (d.change === 'remove' && !confirm(`${d.name}님을 내보낼까요? 남긴 기도제목과 출석·성경읽기 기록도 지워집니다.`)) return;
     drawGroup(await api('setMember', { groupId: state.group.id, uid: d.uid, change: d.change }));
   },
   pray: async (d) => drawGroup(await api('pray', { groupId: state.group.id, prayerId: d.id })),
   answerPrayer: async (d) => { const body = prompt('어떻게 응답되었나요?'); if (body) drawGroup(await api('answerPrayer', { groupId: state.group.id, prayerId: d.id, body })); },
   deletePrayer: async (d) => { if (confirm('이 기도제목을 삭제할까요?')) drawGroup(await api('deletePrayer', { groupId: state.group.id, prayerId: d.id })); },
-  leaveGroup: async () => { if (confirm('공동체에서 나갈까요? 내가 남긴 기도제목도 지워집니다.')) { await api('leaveGroup', { groupId: state.group.id }); await home(); } },
+  leaveGroup: async () => { if (confirm('공동체에서 나갈까요? 내가 남긴 기도제목과 출석·성경읽기 기록도 지워집니다.')) { await api('leaveGroup', { groupId: state.group.id }); await home(); } },
   deleteGroup: async () => {
-    const typed = prompt(`공동체의 모든 기도와 나눔이 영구 삭제됩니다. 계속하려면 공동체 이름 "${state.group.name}"을 입력해주세요.`);
+    const typed = prompt(`공동체의 모든 기도, 나눔, 출석과 성경읽기 기록이 영구 삭제됩니다. 계속하려면 공동체 이름 "${state.group.name}"을 입력해주세요.`);
     if (typed) { await api('deleteGroup', { groupId: state.group.id, confirm: typed }); await home(); toast('공동체를 삭제했습니다.'); }
   },
   copy: async (d) => { await navigator.clipboard.writeText(d.text); toast('복사했습니다.'); }
@@ -232,6 +234,9 @@ const forms = {
   createMeeting: async ({ count, difficulty, pack, ...v }) => openMeeting(await api('createMeeting', { groupId: state.group.id, ...v,
     quiz: { pack, count: Number(count), difficulty, audience: ['중등부', '고등부'].includes(state.group.dept) ? '청소년' : '일반' } }))
 };
+const care = careScreens({ api, app, state, show, button });
+Object.assign(actions, care.actions);
+Object.assign(forms, care.forms);
 app.addEventListener('click', (event) => {
   const move = event.target.closest('[data-act]');
   if (move) {
@@ -247,7 +252,7 @@ app.addEventListener('submit', (event) => {
   const form = event.target;
   run(form.querySelector('[type=submit]'), () => forms[form.dataset.form](Object.fromEntries(new FormData(form))));
 });
-back.addEventListener('click', () => { state.wanted = ''; run(null, home); });
+back.addEventListener('click', () => { if (!care.canLeave()) return; state.wanted = ''; run(null, home); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.screen === 'meeting') pollMeeting(); });
 onAuthStateChanged(auth, async (user) => {
   if (!user) { loginScreen(); return; }

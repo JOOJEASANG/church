@@ -66,6 +66,7 @@ async function groupFor(uid, groupId, teacherOnly = false) {
   if (teacherOnly && me.role !== 'teacher') bad('리더만 할 수 있습니다.', 'permission-denied');
   return { gid, group, me };
 }
+const care = require('./youth-care.js')({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers: active });
 function visibility(group, value) {
   if (value !== 'teachers') return 'group';
   if (!teacherNotes(group)) bad('리더가 두 명 이상 등록된 뒤에 리더에게만 보낼 수 있습니다.', 'failed-precondition');
@@ -74,6 +75,7 @@ function visibility(group, value) {
 async function collectGroup(updates, gid, group) {
   updates[`youthGroups/${gid}`] = null;
   updates[`youthPrayers/${gid}`] = null;
+  await care.collectAll(updates, gid);
   if (group.inviteCode) updates[`youthGroupCodes/${group.inviteCode}`] = null;
   for (const uid of Object.keys(obj(group.members))) updates[`youthUserGroups/${uid}/${gid}`] = null;
   const meetings = await ref('youthMeetings').orderByChild('groupId').equalTo(gid).get();
@@ -99,6 +101,7 @@ async function collectYouthDeletes(updates, uid) {
 }
 async function collectLeave(updates, gid, uid) {
   updates[`youthGroups/${gid}/members/${uid}`] = null;
+  await care.collectMember(updates, gid, uid);
   updates[`youthUserGroups/${uid}/${gid}`] = null;
   for (const [pid, prayer] of Object.entries(obj(await read(`youthPrayers/${gid}`)))) {
     if (prayer.authorUid === uid) updates[`youthPrayers/${gid}/${pid}`] = null;
@@ -474,6 +477,7 @@ async function groupView(uid, groupId) {
 }
 async function memberAction(m, action, d) {
   const uid = m.uid;
+  if (action.startsWith('care')) return care.action(uid, action, d);
   switch (action) {
     case 'myGroups': {
       const ids = Object.keys(obj(await read(`youthUserGroups/${uid}`)));
@@ -619,6 +623,7 @@ async function memberAction(m, action, d) {
 async function handle(request) {
   const d = obj(request.data), action = String(d.action ?? '');
   switch (action) {
+    case 'readGet': case 'readMark': return care.guest(action, d);
     case 'playJoin': return playJoin(d);
     case 'playGet': { const { guestId, guest } = await guestFrom(d.token); return { view: await playView(guestId, guest) }; }
     case 'playAnswer': return playAnswer(d);
