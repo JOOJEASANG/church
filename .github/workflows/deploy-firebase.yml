@@ -14,7 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
   deploy:
+    needs: quality
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -60,11 +64,11 @@ jobs:
 
       - name: Install Functions dependencies when changed
         if: steps.backend_changed.outputs.functions == 'true'
-        run: npm --prefix functions install --ignore-scripts
+        run: npm --prefix functions ci --ignore-scripts
 
       - name: Build app installation icons
         run: |
-          npm install --no-save --no-package-lock sharp@0.34.5
+          npm install --no-save --no-package-lock sharp@0.35.6
           node scripts/build-pwa-icons.mjs
 
       - name: Configure Firebase credentials
@@ -92,7 +96,7 @@ jobs:
           if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
-          npx --yes firebase-tools deploy --project church-399cb --only database,storage --non-interactive "${AUTH_ARGS[@]}"
+          npx --yes firebase-tools@16.0.1 deploy --project church-399cb --only database,storage --non-interactive "${AUTH_ARGS[@]}"
 
       - name: Deploy Functions when changed
         if: steps.backend_changed.outputs.functions == 'true'
@@ -102,7 +106,7 @@ jobs:
           if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
-          npx --yes firebase-tools deploy --project church-399cb --only functions --non-interactive --force "${AUTH_ARGS[@]}"
+          npx --yes firebase-tools@16.0.1 deploy --project church-399cb --only functions --non-interactive --force "${AUTH_ARGS[@]}"
 
       - name: Deploy only church-korea Hosting site
         shell: bash
@@ -111,7 +115,7 @@ jobs:
           if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
-          npx --yes firebase-tools deploy --project church-399cb --only hosting:community --non-interactive "${AUTH_ARGS[@]}"
+          npx --yes firebase-tools@16.0.1 deploy --project church-399cb --only hosting:community --non-interactive "${AUTH_ARGS[@]}"
 
       - name: Deploy redirect from church-399cb to church-korea
         shell: bash
@@ -120,4 +124,4 @@ jobs:
           if [ "${{ steps.firebase_auth.outputs.auth }}" = "token" ]; then
             AUTH_ARGS=(--token "$FIREBASE_TOKEN_VALUE")
           fi
-          npx --yes firebase-tools deploy --project church-399cb --only hosting:legacy --non-interactive "${AUTH_ARGS[@]}"
+          npx --yes firebase-tools@16.0.1 deploy --project church-399cb --only hosting:legacy --non-interactive "${AUTH_ARGS[@]}"

@@ -1,9 +1,9 @@
 name: Repository quality
 
 on:
+  workflow_call:
   push:
     branches:
-      - main
       - "claude/church-website-app-HNkR5"
       - "agent/full-audit-polish"
       - "agent/full-repository-hardening"
@@ -13,7 +13,7 @@ on:
       - "claude/church-website-app-HNkR5"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: repository-quality-${{ github.ref }}
@@ -40,16 +40,18 @@ jobs:
           distribution: temurin
           java-version: 25
 
-      - name: Apply idempotent repository hardening
-        run: npm run patch:repo
+      - name: Verify repository migration scripts are idempotent
+        run: |
+          npm run patch:repo
+          git diff --exit-code
 
       - name: Validate new PWA icon PNG generation
         run: |
-          npm install --no-save --no-package-lock sharp@0.34.5
+          npm install --no-save --no-package-lock sharp@0.35.6
           node scripts/build-pwa-icons.mjs
 
       - name: Install Functions dependencies
-        run: npm --prefix functions install --ignore-scripts
+        run: npm --prefix functions ci --ignore-scripts
 
       - name: Validate repository
         run: npm run check
@@ -58,18 +60,5 @@ jobs:
         run: npm --prefix functions test
 
       - name: Compile Firebase rules and run escape room emulator integration tests
-        run: npx --yes firebase-tools emulators:exec --only auth,database,storage --project church-399cb "node --test functions/test/escape-room.integration.test.js functions/test/community-hub.integration.test.js functions/test/core-fixes.integration.test.js functions/test/youth-group.integration.test.js"
+        run: npx --yes firebase-tools@16.0.1 emulators:exec --only auth,database,storage --project church-399cb "node --test functions/test/escape-room.integration.test.js functions/test/community-hub.integration.test.js functions/test/core-fixes.integration.test.js functions/test/youth-group.integration.test.js"
 
-      - name: Commit generated repository migrations
-        if: github.event_name == 'push' && github.ref == 'refs/heads/claude/church-website-app-HNkR5' && github.actor != 'github-actions[bot]'
-        shell: bash
-        run: |
-          if git diff --quiet -- public/app.js database.rules.json functions/index.js; then
-            echo "No generated repository changes"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/app.js database.rules.json functions/index.js
-          git commit -m "chore: apply generated repository migrations"
-          git push

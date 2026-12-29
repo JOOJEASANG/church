@@ -24,7 +24,7 @@ app.addEventListener('click', async (event) => {
   const b = event.target.closest('[data-index]');
   if (!b || busy) return;
   busy = true; b.disabled = true;
-  try { draw(await api('readMark', { index: Number(b.dataset.index), on: b.dataset.on === '1', title: view.plan.title, start: view.plan.start })); }
+  try { draw(await api('readMark', { index: Number(b.dataset.index), on: b.dataset.on === '1', title: view.plan.title, start: view.plan.start, revision:view.plan.revision })); }
   catch (error) { toast(error.message); b.disabled = false; if (error.code === 'functions/failed-precondition') await load(); }
   finally { busy = false; }
 });
