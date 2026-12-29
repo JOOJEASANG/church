@@ -58,6 +58,7 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     assert.equal(post.nickname,'말씀산책');
     assert.ok(!JSON.stringify(post).includes(ids[0]));
     await shouldFail('permission-denied',()=>req(ids[1],'delete',{id:postId}));
+    assert.equal((await db.ref('communityLocks/'+postId).get()).exists(),false);
     assert.equal((await req(ids[1],'react',{id:postId})).added,true);
     assert.equal((await req(ids[1],'react',{id:postId})).added,false);
     const comment=await req(ids[1],'comment',{id:postId,body:'저도 함께 기도하겠습니다.'});

@@ -194,7 +194,10 @@ async function lockPost(db, id) {
   for (let attempt=0; attempt<10; attempt++) {
     const now=Date.now(), result=await ref.transaction(current =>
       current && current.until>now ? undefined : {token,until:now+60000},undefined,false);
-    if (result.committed) return async()=>{await ref.transaction(current=>current?.token===token?null:undefined,undefined,false);};
+    if (result.committed) return async()=>{
+      // RTDB 트랜잭션의 초기 캐시가 null일 수 있습니다. null을 반환하면 서버 값으로 재시도되어
+      // 자신의 잠금만 해제하며, 다른 작업이 가진 잠금은 지우지 않습니다.
+      await ref.transaction(current=>current===null||current?.token===token?null:undefined,undefined,false);};
     await new Promise(resolve=>setTimeout(resolve,150+attempt*35));
   }
   bad('다른 처리 작업이 진행 중입니다. 잠시 후 다시 시도해주세요.','aborted');
