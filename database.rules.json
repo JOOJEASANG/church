@@ -521,8 +521,14 @@
         "nickname"
       ]
     },
-    "communityLocks": {".read": false, ".write": false},
-    "communitySiteNotice": {".read": false, ".write": false},
+    "communityLocks": {
+      ".read": false,
+      ".write": false
+    },
+    "communitySiteNotice": {
+      ".read": false,
+      ".write": false
+    },
     "communityQuota": {
       ".read": false,
       ".write": false
