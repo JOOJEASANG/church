@@ -96,6 +96,33 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     assert.equal((await db.ref('communityReportCounts/'+postId).get()).exists(),false);
     assert.ok(!(await req(ids[0],'list')).items.some(p=>p.id===postId));
   });
+  test('관리자 회원 검색·정지와 공지, 동시 삭제 보호', async()=>{
+    const admin=ids[0], member=ids[1], guest=(action,extra={})=>_testing.callable({data:{action,...extra}});
+    const nickname='검증회원'+process.pid;
+    await req(member,'setNickname',{nickname});
+    await shouldFail('permission-denied',()=>req(member,'adminMembers',{q:'검증'}));
+    const found=await req(admin,'adminMembers',{q:'검증'});
+    assert.ok(found.items.some(x=>x.id===member && !x.held));
+    await shouldFail('permission-denied',()=>req(member,'adminNotice',{active:true,title:'제목',body:'공지 안내'}));
+    try {
+      await req(admin,'adminNotice',{active:true,title:'점검 공지',body:'테스트용 공지입니다.'});
+      const home=await guest('home');
+      assert.equal(home.notice.title,'점검 공지');
+      assert.ok(Array.isArray(home.items));
+      await req(admin,'adminMemberHold',{id:member,days:1,reason:'스팸·광고'});
+      await shouldFail('permission-denied',()=>req(member,'list'));
+      assert.ok((await req(admin,'adminMembers',{q:'검증'})).items.some(x=>x.id===member&&x.held));
+    } finally {
+      await db.ref('communitySiteNotice').remove();
+      await db.ref('communitySuspended/'+member).remove();
+    }
+    const post=await req(admin,'create',{kind:'자유',title:'동시 삭제 점검',body:'동시 처리 안전성 확인용 글입니다.'});
+    const outcomes=await Promise.allSettled([req(member,'react',{id:post.id}),req(admin,'delete',{id:post.id})]);
+    assert.equal(outcomes[1].status,'fulfilled');
+    for(const root of ['communityPosts','communityReactions','communityComments','communityReportCounts']) {
+      assert.equal((await db.ref(root+'/'+post.id).get()).exists(),false);
+    }
+  });
   test('비회원은 공개 게시판의 숨기지 않은 글만 읽는다', async()=>{
     const guest=(action,extra={})=>_testing.callable({data:{action,...extra}});
     const [writer,other]=[ids[0]+'-open',ids[1]+'-open'];

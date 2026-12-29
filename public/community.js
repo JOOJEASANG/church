@@ -77,12 +77,12 @@ async function loadFeed(more=false){
 async function loadHome(){
   const turn=++homeTurn;
   if(waitingConsent()){state.posts=[];state.popular=[];state.loaded=true;renderHome();return;}
-  const [list,popular,box]=await Promise.allSettled([api('list'),api('popular'),state.profile?api('notices'):{items:[],unread:0}]);
-  if(turn!==homeTurn)return;
-  state.loaded=true;
-  if(list.status==='fulfilled')state.posts=list.value.items||[];else notice(cleanError(list.reason));
-  state.popular=popular.status==='fulfilled'?popular.value.items||[]:[];
-  if(box.status==='fulfilled')state.notices=box.value;
+  try {
+    const result=await api('home');
+    if(turn!==homeTurn)return;
+    state.loaded=true;state.posts=result.items||[];state.popular=result.popular||[];state.notices=result.notices||{items:[],unread:0};
+    const el=$('#siteNotice'); if(el){el.hidden=!result.notice;$('#siteNoticeTitle').textContent=result.notice?.title||'';$('#siteNoticeBody').textContent=result.notice?.body||'';}
+  } catch(e){if(turn!==homeTurn)return;state.loaded=true;notice(cleanError(e));}
   renderHome();renderNotices();
 }
 const loadDaily=setupDaily({api,state,esc,ib,notice,requireUser,cleanError});

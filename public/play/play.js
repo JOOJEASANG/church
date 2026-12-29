@@ -96,29 +96,31 @@ function draw(v) {
   }
   syncClock(v.game);
 }
+let pollBusy=false,pollDelay=0;
 async function poll() {
   clearTimeout(state.timer);
-  const token = state.token;
-  if (!token) return;
-  if (!state.busy && !document.hidden) {
-    try {
-      const { view } = await api('playGet', { token });
-      if (token !== state.token) return;
-      if (!state.busy) draw(view);
-      if (view.status === 'closed') return;
-    } catch (error) {
-      if (token !== state.token) return;
-      if (error.status === 'UNAUTHENTICATED') {
-        save(null);
-        // 참여하던 중에 모임이 끝나면 참가 정보도 지워지므로 마침 화면을 보여줍니다.
-        if (state.view) draw({ ...state.view, status: 'closed' }); else joinScreen(error.message);
-        state.token = '';
-        return;
-      }
+  const token=state.token;
+  if(!token||document.hidden||pollBusy)return;
+  pollBusy=true;
+  try {
+    if(!state.busy){
+      const {view}=await api('playGet',{token});
+      if(token!==state.token)return;
+      if(!state.busy)draw(view);
+      pollDelay=0;
+      if(view.status==='closed'){state.token='';return;}
     }
+  } catch(error){
+    if(token!==state.token)return;
+    if(error.status==='UNAUTHENTICATED'){
+      save(null);if(state.view)draw({...state.view,status:'closed'});else joinScreen(error.message);
+      state.token='';return;
+    }
+    pollDelay=Math.min(30000,Math.max(5000,pollDelay*2));
+  } finally{
+    pollBusy=false;
+    if(state.token&&!document.hidden)state.timer=setTimeout(poll,pollDelay||(['lobby','share'].includes(state.view?.status)?5000:2500));
   }
-  clearTimeout(state.timer);
-  state.timer = setTimeout(poll, state.view?.status === 'share' ? 5000 : 2500);
 }
 async function act(button, run) {
   if (state.busy) return;
@@ -182,7 +184,7 @@ app.addEventListener('click', (event) => {
     draw(result.view);
   });
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.token) poll(); });
+document.addEventListener('visibilitychange', () => { if(document.hidden)clearTimeout(state.timer);else if(state.token)poll(); });
 
 async function resume(code) {
   state.code = code; state.token = load().token;

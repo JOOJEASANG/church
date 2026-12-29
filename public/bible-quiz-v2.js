@@ -142,7 +142,21 @@ function renderRoom(room){
 async function startRoom(){loading('대회를 시작합니다...');try{const r=await api('roomStart',{roomId:state.roomId});state.room=r;renderRoom(r);schedulePoll();}catch(e){toast(err(e));renderRoom(state.room);}}
 async function answerRoom(selected){$$('#bq2RoomOpts .bq2-option').forEach(b=>b.disabled=true);try{const r=await api('roomAnswer',{roomId:state.roomId,selected});toast(r.correct?`정답! +${r.points}점`:'아쉽습니다. 다음 문제에 도전!');state.room=await api('roomGet',{roomId:state.roomId});renderRoom(state.room);schedulePoll();}catch(e){toast(err(e));renderRoom(state.room);}}
 async function nextRoom(){try{const r=await api('roomNext',{roomId:state.roomId});state.room=r;renderRoom(r);if(r.status!=='finished')schedulePoll();}catch(e){toast(err(e));}}
-function schedulePoll(){stopPoll();state.poll=setTimeout(async()=>{if(!state.roomId||!$('#bq2Overlay')?.classList.contains('show'))return;try{state.room=await api('roomGet',{roomId:state.roomId});renderRoom(state.room);if(state.room.status!=='finished')schedulePoll();}catch(e){toast(err(e));state.poll=setTimeout(schedulePoll,3000);}},1500);}
+let roomPollBusy=false,roomPollDelay=0;
+function schedulePoll(immediate=false){
+  stopPoll();
+  if(document.hidden||roomPollBusy||!state.roomId||state.room?.status==='finished'||!$('#bq2Overlay')?.classList.contains('show'))return;
+  state.poll=setTimeout(async()=>{
+    const id=state.roomId;roomPollBusy=true;
+    try{
+      const room=await api('roomGet',{roomId:id});
+      if(id!==state.roomId||!$('#bq2Overlay')?.classList.contains('show'))return;
+      const changed=JSON.stringify(state.room)!==JSON.stringify(room);state.room=room;if(changed)renderRoom(room);roomPollDelay=0;
+    }catch(e){roomPollDelay=Math.min(30000,Math.max(3000,roomPollDelay*2));if(roomPollDelay===3000)toast(err(e));}
+    finally{roomPollBusy=false;schedulePoll();}
+  },immediate?0:roomPollDelay||(state.room?.status==='lobby'?4000:2000));
+}
+document.addEventListener('visibilitychange',()=>document.hidden?stopPoll():schedulePoll(true));
 async function shareRoom(room){const u=new URL(location.origin+location.pathname);u.searchParams.set('quiz2Room',room.code);const data={title:'크리스천 커뮤니티 성경퀴즈',text:`성경퀴즈 대회에 초대합니다! 참가 코드: ${room.code}`,url:u.toString()};try{if(navigator.share){await navigator.share(data);return;}await navigator.clipboard.writeText(`${data.text}\n${data.url}`);toast('초대 링크를 복사했습니다');}catch(e){if(e?.name!=='AbortError')toast('공유하지 못했습니다');}}
 
 function hookLaunch(){

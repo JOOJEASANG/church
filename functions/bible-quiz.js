@@ -18,12 +18,13 @@ function requireAuth(request) {
 
 async function requireMember(uid) {
   const db = getDatabase();
-  const [userSnap, adminSnap] = await Promise.all([
+  const [userSnap, adminSnap, hold, moderator] = await Promise.all([
     db.ref(`users/${uid}`).get(),
-    db.ref(`admins/${uid}`).get()
+    db.ref(`admins/${uid}`).get(), db.ref(`communitySuspended/${uid}`).get(), db.ref(`communityModerators/${uid}`).get()
   ]);
   const user = userSnap.val() || {};
   const isAdmin = adminSnap.exists();
+  if (!isAdmin && !moderator.exists() && Number(hold.child('until').val()) > Date.now()) throw new HttpsError('permission-denied','이용이 정지된 계정입니다.');
   if (!isAdmin && user.status !== 'approved') {
     throw new HttpsError('permission-denied', '승인된 교인만 성경퀴즈에 참여할 수 있습니다.');
   }

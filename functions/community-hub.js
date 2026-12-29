@@ -2,7 +2,7 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getDatabase } = require('firebase-admin/database');
 const { getAuth } = require('firebase-admin/auth');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { dailyFor } = require('./daily-share');
 
 // 누구나 읽는 게시판. 여기 없는 종류는 모두 회원 전용으로 다룹니다.
@@ -188,11 +188,70 @@ async function readPost(id, m) {
   if(p.hidden && !(m.isModerator || p.authorUid===m.uid)) bad('현재 검토 중인 게시물입니다.', 'permission-denied');
   return p;
 }
+const MUTATIONS = new Set(['react','comment','delete','deleteComment','report','moderate','dailyWrite','amen']);
+async function lockPost(db, id) {
+  const ref = db.ref('communityLocks/'+validId(id)), token = randomUUID();
+  for (let attempt=0; attempt<10; attempt++) {
+    const now=Date.now(), result=await ref.transaction(current =>
+      current && current.until>now ? undefined : {token,until:now+60000},undefined,false);
+    if (result.committed) return async()=>{await ref.transaction(current=>current?.token===token?null:undefined,undefined,false);};
+    await new Promise(resolve=>setTimeout(resolve,150+attempt*35));
+  }
+  bad('다른 처리 작업이 진행 중입니다. 잠시 후 다시 시도해주세요.','aborted');
+}
+async function siteNotice(db) {
+  const v=(await db.ref('communitySiteNotice').get()).val();
+  return v?.active ? {title:trim(v.title,80),body:trim(v.body,500),at:Number(v.at)||0} : null;
+}
+async function home(db, who, uid) {
+  const [list, popularItems, notice] = await Promise.all([listing('list',{},who),popular(who),siteNotice(db)]);
+  const notices=[];
+  if(uid) (await db.ref('communityNotices/'+uid).orderByChild('at').limitToLast(30).get()).forEach(c=>{
+    const v=c.val(); notices.push({id:c.key,title:trim(v.title,70),count:Number(v.count)||1,at:Number(v.at)||0,read:v.read===true});
+  });
+  return {items:list.items,popular:popularItems.items,notice,notices:{items:notices.reverse(),unread:notices.filter(x=>!x.read).length}};
+}
 async function callable(request) {
   const d=obj(request.data), action=trim(d.action,32), db=getDatabase();
+  if(!request.auth?.uid && action==='home') return home(db,{guest:true,uid:null,moderator:false,see:p=>!p.hidden&&OPEN_KINDS.has(p.kind)},null);
   if(!request.auth?.uid && (LISTS.has(action) || ['post','comments','daily'].includes(action))) return guest(action, d);
   const m=await member(request, action==='profile');
-  switch(action) {
+  const unlock=MUTATIONS.has(action)?await lockPost(db,action==='dailyWrite'?'daily-'+dateKey():d.id):null;
+  try { switch(action) {
+    case 'home': {
+      const blocked=await blockedBy(m.uid);
+      return home(db,{guest:false,uid:m.uid,moderator:m.isModerator,see:p=>!blocked.has(p.authorUid)&&(!p.hidden||m.isModerator||p.authorUid===m.uid)},m.uid);
+    }
+    case 'adminMembers': {
+      if(!m.isSuper)bad('최고관리자만 회원을 검색할 수 있습니다.','permission-denied');
+      const q=trim(d.q,20); if(q.length<2)bad('닉네임을 두 글자 이상 입력해주세요.');
+      const snap=await db.ref('communityProfiles').orderByChild('nickname').startAt(q).endAt(q+'\uf8ff').limitToFirst(40).get(), rows=[];
+      snap.forEach(c=>rows.push({id:c.key,nickname:trim(c.child('nickname').val(),24)}));
+      const items=await Promise.all(rows.map(async r=>{
+        const [profile,hold,admin,moderator]=await Promise.all(['users/','communitySuspended/','admins/','communityModerators/'].map(path=>db.ref(path+r.id).get()));
+        return profile.exists()?{...r,staff:admin.exists()||moderator.exists(),held:profile.child('status').val()==='suspended'||Number(hold.child('until').val())>Date.now(),until:Number(hold.child('until').val())||0}:null;
+      }));
+      return {items:items.filter(Boolean)};
+    }
+    case 'adminMemberHold': {
+      if(!m.isSuper)bad('최고관리자만 사용할 수 있습니다.','permission-denied');
+      const uid=validId(d.id),days=Number(d.days),reason=trim(d.reason,40);
+      if(!SUSPEND_DAYS.has(days)||d.days==null||d.days===''||!REASONS.has(reason))bad('정지 기간과 사유를 확인해주세요.');
+      const [profile,admin,helper,nick]=await Promise.all(['users/','admins/','communityModerators/','communityProfiles/'].map(path=>db.ref(path+uid).get()));
+      if(!profile.exists()||admin.exists()||helper.exists())bad('정지할 수 없는 계정입니다.','failed-precondition');
+      await db.ref('communitySuspended/'+uid).set({until:days?Date.now()+days*86400000:FOREVER,reason,nickname:trim(nick.child('nickname').val(),24),at:Date.now()});
+      await db.ref('communityModerationLog').push().set({targetUid:uid,actorUid:m.uid,action:'suspend',days,createdAt:Date.now()});
+      return {ok:true};
+    }
+    case 'adminNotice': {
+      if(!m.isSuper)bad('최고관리자만 공지를 변경할 수 있습니다.','permission-denied');
+      if(typeof d.active!=='boolean')bad('공지 공개 상태를 확인해주세요.');
+      const title=trim(d.title,80),body=trim(d.body,500);
+      if(d.active&&(!title||!body))bad('제목과 내용을 입력해주세요.');
+      await db.ref('communitySiteNotice').set({active:d.active,title,body,at:Date.now()});
+      await db.ref('communityModerationLog').push().set({actorUid:m.uid,action:'notice',createdAt:Date.now()});
+      return {ok:true};
+    }
     case 'profile': return {nickname:m.nickname, moderator:m.isModerator, status:m.status};
     case 'block': {
       const {value,card}=await target(d,m), ref=db.ref('communityBlocks/'+m.uid), snap=await ref.get();
@@ -261,7 +320,9 @@ async function callable(request) {
     }
     case 'post': {
       const id=validId(d.id);
-      return {item:postView(id,await readPost(id,m),m.uid,m.isModerator)};
+      const p=await readPost(id,m);
+      if(!m.isModerator&&(await blockedBy(m.uid)).has(p.authorUid))bad('차단한 회원의 게시물입니다.','permission-denied');
+      return {item:postView(id,p,m.uid,m.isModerator)};
     }
     case 'create': {
       const kind=trim(d.kind,12), title=trim(d.title,100), body=trim(d.body,1600);
@@ -300,8 +361,9 @@ async function callable(request) {
     }
     case 'comments': {
       const id=validId(d.id);
-      await readPost(id,m);
-      return {items:await commentRows(id,m.uid,m.isModerator,await blockedBy(m.uid))};
+      const p=await readPost(id,m), blocked=await blockedBy(m.uid);
+      if(!m.isModerator&&blocked.has(p.authorUid))bad('차단한 회원의 게시물입니다.','permission-denied');
+      return {items:await commentRows(id,m.uid,m.isModerator,blocked)};
     }
     case 'comment': {
       const id=validId(d.id), p=await readPost(id,m), body=trim(d.body,400);notDaily(p);
@@ -383,7 +445,8 @@ async function callable(request) {
       suspended.sort((a,b)=>b.at-a.at);
       const moderators=[];
       if(m.isSuper)(await db.ref('communityModerators').get()).forEach(c=>{moderators.push({id:c.key,name:trim(c.child('name').val(),80),email:trim(c.child('email').val(),254)});});
-      return {queue,recent,suspended,canManage:m.isSuper,moderators,limits:{queue:MODERATION_QUEUE_LIMIT,recent:MODERATION_RECENT_LIMIT}};
+      const noticeSnap=m.isSuper?(await db.ref('communitySiteNotice').get()).val():null;
+      return {queue,recent,suspended,canManage:m.isSuper,moderators,notice:noticeSnap?{active:noticeSnap.active===true,title:trim(noticeSnap.title,80),body:trim(noticeSnap.body,500)}:null,limits:{queue:MODERATION_QUEUE_LIMIT,recent:MODERATION_RECENT_LIMIT}};
     }
     case 'moderate': {
       if(!m.isModerator)bad('관리자만 사용할 수 있습니다.','permission-denied');
@@ -447,7 +510,7 @@ async function callable(request) {
       return {ok:true};
     }
     default: bad('지원하지 않는 요청입니다.');
-  }
+  } } finally { if(unlock) await unlock().catch(()=>{}); }
 }
 exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},callable);
 exports._testing={forget:()=>memory.clear(),trim,personalContact,dateKey,postView,callable};

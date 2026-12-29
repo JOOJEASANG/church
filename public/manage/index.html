@@ -69,6 +69,18 @@
         <div class="toolbar"><div><h2>이용 정지</h2><p>정지된 회원은 커뮤니티, 공동체 공간, 방탈출 만들기를 이용할 수 없습니다. 기간이 끝나면 저절로 풀립니다.</p></div></div>
         <div id="suspendList" class="items"></div>
       </div>
+      <div class="panel" id="memberPanel" hidden>
+        <div class="toolbar"><div><h2>회원 관리</h2><p>공개 닉네임의 앞부분을 검색합니다. 회원의 비공개 정보는 표시하지 않습니다.</p></div></div>
+        <form id="memberSearchForm" class="staff-form"><label class="search-field"><span class="sr-only">닉네임 검색</span><input name="q" minlength="2" maxlength="20" required placeholder="닉네임 2글자 이상"></label><button class="button primary" type="submit">검색</button></form>
+        <div id="memberResults" class="items" aria-live="polite"></div>
+      </div>
+      <div class="panel" id="noticePanel" hidden>
+        <div class="toolbar"><div><h2>서비스 공지사항</h2><p>홈 화면에 공지 한 건을 게시할 수 있습니다.</p></div></div>
+        <form id="siteNoticeForm" class="login-form">
+          <label>제목<input name="title" maxlength="80"></label><label>내용<textarea name="body" maxlength="500" rows="4"></textarea></label>
+          <label><input type="checkbox" name="active"> 홈페이지에 표시</label><button class="button primary" type="submit">공지 저장</button>
+        </form>
+      </div>
       <div class="panel" id="staffPanel" hidden>
         <div class="toolbar"><div><h2>커뮤니티 운영자</h2><p>글과 댓글, 방탈출, 이용 정지만 관리합니다. 이전 교회의 회원 자료는 볼 수 없습니다.</p></div></div>
         <form id="staffForm" class="staff-form"><label class="search-field"><span class="sr-only">가입한 회원의 이메일</span><input name="email" type="email" required placeholder="가입한 회원의 이메일"></label><button class="button primary" type="submit">운영자 지정</button></form>

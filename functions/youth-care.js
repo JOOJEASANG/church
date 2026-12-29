@@ -8,7 +8,8 @@ const { BOOKS, portions } = require('./bible-chapters');
 
 const READ_URL = 'https://church-korea.web.app/read/#';
 const MARKS = ['here', 'late', 'away'];
-const MAX_PEOPLE = 200, KEEP_DAYS = 400, DAY = 86400000;
+const MAX_PEOPLE = 200, KEEP_DAYS = 400, DAY = 86400000, LINK_DAYS = 90, HISTORY_LIMIT = 10;
+const LEGACY_LINK_DEADLINE = Date.UTC(2027, 0, 30);
 
 module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers }) => {
   const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
@@ -25,7 +26,14 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
     if (Date.parse(s) < Date.parse(today()) - KEEP_DAYS * DAY) bad('출석은 지난 400일까지만 적을 수 있습니다.');
     return s;
   }
-  const daysOf = (care) => Object.keys(obj(care.days)).sort();
+  const cutoff = () => new Date(Date.parse(today()) - KEEP_DAYS * DAY).toISOString().slice(0, 10);
+  const allDays = (care) => Object.keys(obj(care.days)).sort();
+  const daysOf = (care) => allDays(care).filter(date => date >= cutoff());
+  const historyRows = (care) => Object.entries(obj(care.history)).filter(([, h]) => h && Number(h.endedAt) >= Date.now() - KEEP_DAYS * DAY).sort((a,b) => b[1].endedAt - a[1].endedAt).slice(0, HISTORY_LIMIT);
+  const historyView = (care, pid) => historyRows(care).map(([key, h]) => ({
+    id:key, title:h.plan.title, start:h.plan.start, endedAt:h.endedAt, total:planParts(h.plan).length,
+    done:doneList(h,pid,planParts(h.plan).length).length
+  }));
   function attendance(care, pid) {
     const list = daysOf(care).map((date) => [date, care.days[date][pid]]).filter(([, mark]) => mark);
     const count = (mark) => list.filter(([, m]) => m === mark).length;
@@ -34,23 +42,43 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
     return { here: count('here'), late: count('late'), away: count('away'), missed, recent: list.slice(-8).map(([date, mark]) => ({ date, mark })) };
   }
   const planParts = (plan) => portions(plan.from, plan.to, plan.perDay);
-  const doneList = (care, pid, total) => Object.keys(obj(care.done?.[pid])).map((k) => Number(k.slice(1))).filter((n) => n < total).sort((a, b) => a - b);
+  const doneList = (care, pid, total) => Object.keys(obj(care.done?.[pid])).map((k) => Number(k.slice(1))).filter((n) => Number.isInteger(n) && n >= 0 && n < total).sort((a, b) => a - b);
   function planView(plan) {
     if (!plan) return null;
     const parts = planParts(plan), passed = Math.floor((Date.parse(today()) - Date.parse(plan.start)) / DAY);
-    return { title: plan.title, start: plan.start, from: plan.from, to: plan.to, perDay: plan.perDay, parts, now: Math.min(parts.length - 1, passed), ended: passed >= parts.length };
+    return { revision: plan.revision || null, title: plan.title, start: plan.start, from: plan.from, to: plan.to, perDay: plan.perDay, parts, now: Math.min(parts.length - 1, passed), ended: passed >= parts.length };
   }
-  const personView = (care, pid, plan) => ({ id: pid, name: care.people[pid].name, attendance: attendance(care, pid), done: plan ? doneList(care, pid, plan.parts.length) : [] });
+  const personView = (care, pid, plan) => ({ id: pid, name: care.people[pid].name, attendance: attendance(care, pid), done: plan ? doneList(care, pid, plan.parts.length) : [], history: historyView(care,pid), linked: Boolean(care.people[pid].uid), hasLink: Boolean(care.people[pid].link), linkExpiresAt: care.people[pid].linkExpiresAt || (care.people[pid].link ? LEGACY_LINK_DEADLINE : 0) });
   const careOf = async (gid) => obj(await read(root(gid)));
+  async function prune(gid, care) {
+    const updates = {}, keep = new Set(historyRows(care).map(([key])=>key));
+    for (const day of allDays(care)) if (day < cutoff()) updates[`days/${day}`] = null;
+    for (const key of Object.keys(obj(care.history))) if (!keep.has(key)) updates[`history/${key}`] = null;
+    if (Object.keys(updates).length) await ref(root(gid)).update(updates);
+  }
+  async function changePlan(gid, next) {
+    const when = Date.now(), archiveId = ref(root(gid)).push().key;
+    const saved = await ref(root(gid)).transaction(raw => {
+      if (!raw) raw = {};
+      const care = obj(raw), history = {...obj(care.history)};
+      if (care.plan) history[archiveId] = {plan:care.plan, done:obj(care.done), endedAt:when};
+      const kept = Object.fromEntries(historyRows({history}));
+      return {...care, history:kept, plan:next, done:null};
+    },undefined,false);
+    if (!saved.committed) bad('읽기표를 변경하지 못했습니다. 다시 시도해주세요.','aborted');
+  }
 
   async function view(uid, groupId, date) {
     const { gid, group, me } = await groupFor(uid, groupId);
     const care = await careOf(gid), plan = planView(care.plan), people = Object.entries(obj(care.people));
+    if (me.role === "teacher") await prune(gid, care);
     const mine = people.find(([, p]) => p.uid === uid);
     const base = { id: gid, name: group.name, today: today(), plan, mine: mine ? personView(care, mine[0], plan) : null };
     if (me.role !== 'teacher') return { ...base, teacher: false };
     const day = attendDate(date);
-    return { ...base, teacher: true, books: BOOKS, date: day, marks: obj(care.days?.[day]),
+    const linked = new Set(people.map(([,p])=>p.uid).filter(Boolean));
+    const unlinkedMembers = activeMembers(group).filter(([key])=>!linked.has(key)).map(([uid,m])=>({uid,name:m.name}));
+    return { ...base, teacher: true, unlinkedMembers, archivedPlans: historyRows(care).map(([id,h])=>({id,title:h.plan.title,start:h.plan.start,endedAt:h.endedAt,total:planParts(h.plan).length})), books: BOOKS, date: day, marks: obj(care.days?.[day]),
       days: daysOf(care).slice(-12).reverse().map((d) => { const v = Object.values(care.days[d]); return { date: d, here: v.filter((m) => m !== 'away').length, total: v.length }; }),
       people: people.map(([pid, p]) => {
         const done = plan ? doneList(care, pid, plan.parts.length) : [];
@@ -65,16 +93,27 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
   function dropPerson(updates, gid, care, pid) {
     updates[`${root(gid)}/people/${pid}`] = null;
     updates[`${root(gid)}/done/${pid}`] = null;
-    for (const date of daysOf(care)) if (care.days[date][pid]) updates[`${root(gid)}/days/${date}/${pid}`] = null;
+    for (const date of allDays(care)) if (care.days[date][pid]) updates[`${root(gid)}/days/${date}/${pid}`] = null;
+    for (const [key,h] of Object.entries(obj(care.history))) if (h.done?.[pid]) updates[`${root(gid)}/history/${key}/done/${pid}`] = null;
     if (care.people[pid].link) updates[`youthCareLinks/${care.people[pid].link}`] = null;
   }
-  async function mark(gid, pid, plan, d) {
+  async function mark(gid, pid, plan, d, linkKey = null) {
     if (!plan) bad('아직 읽기표가 없습니다.', 'failed-precondition');
-    // 리더가 읽기표를 바꾼 뒤 옛 화면에서 누른 것은 받지 않습니다.
-    if (d.start !== plan.start || d.title !== plan.title) bad('읽기표가 바뀌었습니다. 화면을 새로 열어주세요.', 'failed-precondition');
     const index = Number(d.index);
     if (!Number.isInteger(index) || index < 0 || index >= planParts(plan).length) bad('읽은 분량을 확인해주세요.');
-    await ref(`${root(gid)}/done/${pid}/d${index}`).set(d.on === false ? null : true);
+    const saved = await ref(root(gid)).transaction(raw => {
+      if (raw === null) return null; // 서버에 기존 값이 있으면 트랜잭션이 다시 실행됩니다.
+      const care = obj(raw), current = care.plan, person = own(care.people,pid);
+      if (!person || !current || d.start !== current.start || d.title !== current.title ||
+          (current.revision && d.revision !== current.revision) ||
+          (linkKey && (person.link !== linkKey || (person.linkExpiresAt || LEGACY_LINK_DEADLINE) <= Date.now())) ||
+          index >= planParts(current).length) return undefined;
+      const done = {...obj(care.done)}, mine = {...obj(done[pid])};
+      if (d.on === false) delete mine['d'+index]; else mine['d'+index] = true;
+      done[pid] = mine;
+      return {...care,done};
+    },undefined,false);
+    if (!saved.committed || !saved.snapshot.child('people/'+pid).exists()) bad('읽기표 또는 개인 링크가 바뀌었습니다. 다시 열어주세요.','failed-precondition');
   }
 
   async function action(uid, name, d) {
@@ -95,6 +134,7 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
     const people = Object.entries(obj(care.people));
     switch (name) {
       case 'careAdd': {
+        if (d.confirmed !== true) bad('명단 등록에 필요한 동의를 확인해주세요.','failed-precondition');
         const names = [...new Set(String(d.names ?? '').split(/[\n,]/).map((s) => s.trim()).filter(Boolean))].map((s) => text(s, 1, 20, '이름'));
         const known = new Set(people.map(([, p]) => p.name)), fresh = names.filter((n) => !known.has(n));
         if (!names.length) bad('이름을 적어주세요.');
@@ -104,15 +144,20 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
         break;
       }
       case 'careImport': {
-        // 이름이 같은 사람이 이미 명단에 있으면 새로 만들지 않고 계정과 잇습니다.
-        const linked = new Set(people.map(([, p]) => p.uid).filter(Boolean)), used = new Set();
+        // 이름만으로 자동 연결하지 않습니다. 기존 명단 연결은 리더가 확인한 ID만 허용합니다.
+        const matches = obj(d.matches), linked = new Set(people.map(([, p]) => p.uid).filter(Boolean)), used = new Set();
         const fresh = activeMembers(group).filter(([key]) => !linked.has(key));
         if (!fresh.length) bad('모든 멤버가 이미 명단에 있습니다.', 'already-exists');
         let count = people.length;
         for (const [key, m] of fresh) {
-          const same = people.filter(([pid, p]) => p.name === m.name && !p.uid && !used.has(pid));
-          if (same.length === 1) { used.add(same[0][0]); updates[`${root(gid)}/people/${same[0][0]}/uid`] = key; }
-          else { count += 1; updates[`${root(gid)}/people/m${hash(gid + key).slice(0, 20)}`] = { name: m.name, uid: key, at: Date.now() }; }
+          const pid = matches[key];
+          if (pid) {
+            const existing = own(care.people,id(pid));
+            if (!existing || existing.uid || used.has(pid)) bad('연결할 명단을 다시 확인해주세요.','failed-precondition');
+            used.add(pid); updates[`${root(gid)}/people/${pid}/uid`] = key;
+          } else {
+            count += 1; updates[`${root(gid)}/people/m${hash(gid + key).slice(0, 20)}`] = { name: m.name, uid: key, at: Date.now() };
+          }
         }
         if (count > MAX_PEOPLE) bad('명단은 200명까지 넣을 수 있습니다.', 'resource-exhausted');
         break;
@@ -127,7 +172,7 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
           updates[`${root(gid)}/days/${date}/${personIn(care, pid)}`] = value;
         }
         const old = new Date(Date.parse(today()) - KEEP_DAYS * DAY).toISOString().slice(0, 10);
-        for (const day of daysOf(care)) if (day < old) updates[`${root(gid)}/days/${day}`] = null;
+        for (const day of allDays(care)) if (day < old) updates[`${root(gid)}/days/${day}`] = null;
         break;
       }
       case 'careClearDay': updates[`${root(gid)}/days/${attendDate(d.date)}`] = null; break;
@@ -136,20 +181,30 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
         if (from < 0 || to < from) bad('읽을 책의 처음과 끝을 확인해주세요.');
         if (!Number.isInteger(perDay) || perDay < 1 || perDay > 10) bad('하루 1~10장으로 정해주세요.');
         if (Math.abs(Date.parse(start) - Date.parse(today())) > KEEP_DAYS * DAY) bad('시작하는 날을 확인해주세요.');
-        updates[`${root(gid)}/plan`] = { title: text(d.title, 2, 40, '읽기표 이름'), from: d.from, to: d.to, perDay, start };
-        updates[`${root(gid)}/done`] = null;
-        break;
+        await changePlan(gid,{ revision:crypto.randomUUID(), title: text(d.title, 2, 40, '읽기표 이름'), from: d.from, to: d.to, perDay, start });
+        return view(uid,gid);
       }
-      case 'carePlanEnd': updates[`${root(gid)}/plan`] = null; updates[`${root(gid)}/done`] = null; break;
+      case 'carePlanEnd': await changePlan(gid,null); return view(uid,gid);
       case 'carePerson': { const pid = personIn(care, d.person), plan = planView(care.plan); return { ...personView(care, pid, plan), plan, today: today() }; }
       case 'careRead': { const pid = personIn(care, d.person); await mark(gid, pid, care.plan, d); const next = await careOf(gid), plan = planView(next.plan); return { ...personView(next, pid, plan), plan, today: today() }; }
       case 'careLink': {
         const pid = personIn(care, d.person), token = crypto.randomBytes(24).toString('base64url'), key = hash(token);
         if (care.people[pid].link) updates[`youthCareLinks/${care.people[pid].link}`] = null;
-        updates[`youthCareLinks/${key}`] = { gid, pid };
+        const expiresAt = Date.now() + LINK_DAYS * DAY;
+        updates[`youthCareLinks/${key}`] = { gid, pid, expiresAt };
         updates[`${root(gid)}/people/${pid}/link`] = key;
+        updates[`${root(gid)}/people/${pid}/linkExpiresAt`] = expiresAt;
         await ref('/').update(updates);
-        return { name: care.people[pid].name, url: READ_URL + token, image: await QRCode.toDataURL(READ_URL + token, { width: 480, margin: 2 }) };
+        return { name: care.people[pid].name, expiresAt, url: READ_URL + token, image: await QRCode.toDataURL(READ_URL + token, { width: 480, margin: 2 }) };
+      }
+      case 'careRevokeLink': {
+        const pid = personIn(care,d.person), person = care.people[pid];
+        if (person.link) updates[`youthCareLinks/${person.link}`] = null;
+        updates[`${root(gid)}/people/${pid}/link`] = null;
+        updates[`${root(gid)}/people/${pid}/linkExpiresAt`] = null;
+        await ref('/').update(updates);
+        const next = await careOf(gid), plan = planView(next.plan);
+        return {...personView(next,pid,plan),plan,today:today()};
       }
       default: bad('지원하지 않는 요청입니다.');
     }
@@ -159,10 +214,11 @@ module.exports = ({ bad, obj, id, text, ref, read, hash, groupFor, activeMembers
   /** 가입하지 않은 사람이 개인 링크로 자기 읽기표만 보고 표시합니다. */
   async function guest(name, d) {
     const token = String(d.token ?? '');
-    const link = /^[-A-Za-z0-9_]{32}$/.test(token) ? await read(`youthCareLinks/${hash(token)}`) : null;
+    const key = hash(token), link = /^[-A-Za-z0-9_]{32}$/.test(token) ? await read(`youthCareLinks/${key}`) : null;
     const [care, groupName] = link ? await Promise.all([careOf(link.gid), read(`youthGroups/${link.gid}/name`)]) : [{}, ''];
-    if (!own(care.people, link?.pid) || !groupName) bad('링크가 바뀌었거나 끝났습니다. 리더에게 새 링크를 받아주세요.', 'not-found');
-    if (name === 'readMark') { await mark(link.gid, link.pid, care.plan, d); care.done = await read(`${root(link.gid)}/done`); }
+    const personRecord = own(care.people, link?.pid);
+    if (!personRecord || !groupName || personRecord.link !== key || (link.expiresAt || LEGACY_LINK_DEADLINE) <= Date.now()) bad('링크가 바뀌었거나 끝났습니다. 리더에게 새 링크를 받아주세요.', 'not-found');
+    if (name === 'readMark') { await mark(link.gid, link.pid, care.plan, d, key); care.done = await read(`${root(link.gid)}/done`); }
     const plan = planView(care.plan), { name: person, done } = personView(care, link.pid, plan);
     return { group: groupName, name: person, plan, done, today: today() };
   }

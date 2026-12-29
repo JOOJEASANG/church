@@ -17,15 +17,16 @@ export function careScreens({ api, app, state, show, button }) {
     if (open) app.querySelector('.read-all')?.setAttribute('open', '');
     scrollTo(0, y);
   };
+  const historyHtml = (rows = []) => rows.length ? `<section class="account-panel"><h2>지난 읽기표</h2><ul class="care-list">${rows.map(r=>`<li><b>${esc(r.title)}</b><small>${esc(r.start)} · ${r.done == null ? r.total+'일 과정' : r.done+' / '+r.total+'일 읽음'}</small></li>`).join('')}</ul></section>` : '';
   const head = (title) => `<div class="page-intro"><span class="overline">${esc(data.name)}</span><h1>${title}</h1></div>`;
-  const planKey = (plan) => ({ title: plan.title, start: plan.start });
+  const planKey = (plan) => ({ title: plan.title, start: plan.start, revision: plan.revision });
   const readAttrs = (i, on) => `data-do="careMark" data-index="${i}" data-on="${on ? 1 : ''}"`;
 
   function draw(next) {
     data = next; person = null; edits = {};
     if (!data.teacher) {
       page(`${head('성경읽기')}<section class="account-panel">${readingHtml(data.plan, data.mine?.done || [], readAttrs)}</section>
-        ${data.mine ? `<section class="account-panel"><h2>내 출석</h2>${recentMarks(data.mine.attendance)}</section>` : ''}<div class="group-actions">${button('공동체로 돌아가기', 'backToGroup')}</div>`);
+        ${data.mine ? `<section class="account-panel"><h2>내 출석</h2>${recentMarks(data.mine.attendance)}</section>`+historyHtml(data.mine.history) : ''}<div class="group-actions">${button('공동체로 돌아가기', 'backToGroup')}</div>`);
       return;
     }
     const tabs = [['attend', '출석'], ['read', '성경읽기'], ['people', '명단']].map(([key, label]) => `<button type="button" data-do="careTab" data-tab="${key}" aria-pressed="${key === tab}">${label}</button>`).join('');
@@ -52,17 +53,17 @@ export function careScreens({ api, app, state, show, button }) {
         <form data-form="carePlan"><label class="field"><span>읽기표 이름</span><input class="input" name="title" minlength="2" maxlength="40" required value="${PLANS[0][0]}"></label>
         <div class="group-columns">${[['from', '처음 책'], ['to', '마지막 책']].map(([name, label]) => `<label class="field"><span>${label}</span><select class="input" name="${name}">${data.books.map((b) => `<option${b === '마가복음' ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`).join('')}
         <label class="field"><span>하루 분량</span><select class="input" name="perDay">${Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}">${i + 1}장</option>`).join('')}</select></label><label class="field"><span>시작하는 날</span><input class="input" type="date" name="start" value="${data.today}" required></label></div>
-        <button class="primary-btn" type="submit">이 읽기표로 시작</button></form></details>`;
+        <button class="primary-btn" type="submit">이 읽기표로 시작</button></form></details>${historyHtml(data.archivedPlans)}`;
   }
   function people() {
-    return `<section class="account-panel"><h2>명단에 넣기</h2><form data-form="careAdd"><label class="field"><span>이름이나 별명 (한 줄에 한 명)</span><textarea class="input" name="names" rows="4" required placeholder="하늘&#10;별이"></textarea></label><div class="group-actions"><button class="primary-btn" type="submit">명단에 넣기</button>${button('가입한 멤버 불러오기', 'careImport')}</div></form>
+    return `<section class="account-panel"><h2>명단에 넣기</h2><form data-form="careAdd"><label class="field"><span>이름이나 별명 (한 줄에 한 명)</span><textarea class="input" name="names" rows="4" required placeholder="하늘&#10;별이"></textarea></label><label class="field"><span><input type="checkbox" name="confirmed" required> 본인 또는 필요한 보호자 동의를 확인했습니다.</span></label><div class="group-actions"><button class="primary-btn" type="submit">명단에 넣기</button>${button('가입한 멤버 불러오기', 'careImport')}</div></form>
       <p class="helper-note">만 14세 미만 학생은 보호자에게 알리고 동의를 받은 뒤 넣어주세요. 연락처나 생년월일은 적지 마세요.</p></section>
       ${data.people.length ? `<section class="account-panel"><h2>${data.people.length}명</h2><ul class="care-list">${data.people.map((p) => `<li><span><b>${esc(p.name)}</b> <small>출석 ${p.here + p.late} · 결석 ${p.away}${p.linked ? ' · 가입 멤버' : ''}</small></span><span class="group-actions">${[['pen', '이름 고치기', 'careRename'], ['remove', '명단에서 빼기', 'careRemove']].map(([icon, label, act]) => `<button type="button" class="text-btn ib" title="${label}" data-do="${act}" data-id="${esc(p.id)}" data-name="${esc(p.name)}">${iconLabel(icon, label)}</button>`).join('')}</span></li>`).join('')}</ul></section>` : ''}`;
   }
   function drawPerson(p) {
     person = p;
     page(`${head(`${esc(p.name)}님`)}<section class="account-panel"><h2>성경읽기</h2>${readingHtml(p.plan, p.done, readAttrs)}</section><section class="account-panel"><h2>출석</h2>${recentMarks(p.attendance)}</section>
-      <section class="account-panel"><h2>개인 링크</h2><p>가입하지 않아도 이 링크로 자기 읽기표를 열고 직접 표시할 수 있어요. 새로 만들면 이전 링크는 열리지 않습니다.</p>${button('개인 링크 만들기', 'careLink', { id: p.id }, 'primary-btn')}</section>
+      <section class="account-panel"><h2>개인 링크</h2><p>가입하지 않아도 이 링크로 자기 읽기표를 열고 직접 표시할 수 있어요. 새 링크는 90일간 유효하며 다른 사람에게 보내지 마세요.</p>${p.hasLink ? `<p class="helper-note">만료: ${new Date(p.linkExpiresAt).toLocaleDateString('ko-KR')}</p>` : ''}<div class="group-actions">${button(p.hasLink?'링크 다시 발급':'개인 링크 만들기', 'careLink', { id: p.id }, 'primary-btn')}${p.hasLink?button('링크 사용 중지','careRevokeLink',{id:p.id},'outline-btn'):''}</div></section>${historyHtml(p.history)}
       <div class="group-actions">${button('목록으로', 'care')}</div>`);
   }
   const marks = () => ({ ...data.marks, ...edits });
@@ -94,24 +95,35 @@ export function careScreens({ api, app, state, show, button }) {
     },
     careClear: async () => { if (confirm(`${dayName(data.date)} 출석 기록을 모두 지울까요?`)) { refresh(await send('careClearDay', { date: data.date })); toast('기록을 지웠습니다.'); } },
     careDay: (d) => openDay(d.date),
-    careImport: async () => { refresh(await send('careImport')); toast('가입한 멤버를 명단에 넣었습니다.'); },
+    careImport: async () => {
+      const matches = {}, used = new Set();
+      for (const m of data.unlinkedMembers || []) {
+        const same = data.people.filter(p => !p.linked && p.name === m.name && !used.has(p.id));
+        const unique = (data.unlinkedMembers || []).filter(x => x.name === m.name).length === 1;
+        if (same.length === 1 && unique && confirm(m.name + ' 회원이 기존 명단의 같은 분인지 확인해주세요. 확인하면 기존 출석 기록을 이 회원과 연결합니다. 취소하면 별도 명단을 만듭니다.')) {
+          matches[m.uid] = same[0].id; used.add(same[0].id);
+        }
+      }
+      refresh(await send('careImport',{matches})); toast('가입한 멤버를 명단에 넣었습니다.');
+    },
     careRename: async (d) => { const name = prompt('새 이름이나 별명을 적어주세요.', d.name); if (name) refresh(await send('careRename', { person: d.id, name })); },
     careRemove: async (d) => { if (confirm(`${d.name}님을 명단에서 뺄까요? 출석과 성경읽기 기록도 지워집니다.`)) refresh(await send('careRemove', { person: d.id })); },
     carePreset: (d) => { const f = app.querySelector('[data-form=carePlan]'), [title, from, to, perDay] = PLANS[Number(d.index)]; Object.entries({ title, from, to, perDay }).forEach(([k, v]) => { f.elements[k].value = v; }); },
-    carePlanEnd: async () => { if (confirm('이 읽기표를 끝낼까요? 모두의 읽기 기록이 지워집니다.')) refresh(await send('carePlanEnd')); },
+    carePlanEnd: async () => { if (confirm('이 읽기표를 끝낼까요? 완료된 읽기표는 지난 기록에 보관됩니다.')) refresh(await send('carePlanEnd')); },
     carePerson: async (d) => { drawPerson(await send('carePerson', { person: d.id })); scrollTo(0, 0); },
     careMark: async (d) => {
       const plan = person ? person.plan : data.plan, body = { index: Number(d.index), on: d.on === '1', ...planKey(plan) };
       if (person) drawPerson(await send('careRead', { person: person.id, ...body })); else refresh(await send('careRead', body));
     },
+    careRevokeLink: async (d) => { if(confirm('이 개인 링크를 사용 중지할까요?')) { drawPerson(await send('careRevokeLink',{person:d.id})); toast('링크를 사용 중지했습니다.'); } },
     careLink: async (d) => {
       const link = await send('careLink', { person: d.id });
-      show('care', `<section class="account-panel center"><h1>${esc(link.name)}님의 읽기표</h1><p>본인 폰 카메라로 찍거나, 링크를 복사해 본인에게만 보내주세요.</p><img class="host-qr" src="${esc(link.image)}" alt="개인 읽기표 QR코드"><div class="group-actions">${button('링크 복사', 'copy', { text: link.url }, 'primary-btn')}${button('돌아가기', 'carePerson', { id: d.id })}</div></section>`);
+      show('care', `<section class="account-panel center"><h1>${esc(link.name)}님의 읽기표</h1><p>본인 폰 카메라로 찍거나, 링크를 복사해 본인에게만 보내주세요. 링크는 90일 동안 사용할 수 있습니다.</p><img class="host-qr" src="${esc(link.image)}" alt="개인 읽기표 QR코드"><div class="group-actions">${button('링크 복사', 'copy', { text: link.url }, 'primary-btn')}${button('돌아가기', 'carePerson', { id: d.id })}</div></section>`);
     }
   };
   const forms = {
-    careAdd: async ({ names }) => { refresh(await send('careAdd', { names })); toast('명단에 넣었습니다.'); },
-    carePlan: async (v) => { if (data.plan && !confirm('새 읽기표로 바꾸면 지금까지의 읽기 기록이 지워집니다. 바꿀까요?')) return; refresh(await send('carePlan', v)); toast('함께 읽기를 시작해요!'); }
+    careAdd: async ({ names, confirmed }) => { refresh(await send('careAdd', { names, confirmed: confirmed === 'on' })); toast('명단에 넣었습니다.'); },
+    carePlan: async (v) => { if (data.plan && !confirm('새 읽기표로 바꾸면 지금까지의 읽기 기록은 지난 읽기표에 보관됩니다. 바꿀까요?')) return; refresh(await send('carePlan', v)); toast('함께 읽기를 시작해요!'); }
   };
   return { actions, forms, canLeave };
 }

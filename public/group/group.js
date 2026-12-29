@@ -146,19 +146,24 @@ function drawMeeting(m) {
   if (html !== state.drawn) { state.drawn = html; document.getElementById('host').innerHTML = html; }
   syncClock(m.game);
 }
+let meetingPollBusy=false, meetingPollDelay=0;
 async function pollMeeting() {
   clearTimeout(state.timer);
   const id = state.meeting?.id;
-  if (!id || state.screen !== 'meeting' || state.meeting.status === 'closed') return;
-  if (!state.busy && !document.hidden) {
-    try {
-      const m = await api('meeting', { meetingId: id });
-      if (state.screen !== 'meeting' || state.meeting?.id !== id) return;
-      if (!state.busy) drawMeeting(m);
-    } catch (error) { console.warn('[group]', error.code); }
+  if (!id || state.screen !== 'meeting' || state.meeting.status === 'closed' || document.hidden || meetingPollBusy) return;
+  meetingPollBusy=true;
+  try {
+    if(!state.busy){
+      const m=await api('meeting',{meetingId:id});
+      if(state.screen!=='meeting'||state.meeting?.id!==id)return;
+      if(!state.busy)drawMeeting(m);
+      meetingPollDelay=0;
+    }
+  } catch(error){meetingPollDelay=Math.min(30000,Math.max(5000,meetingPollDelay*2));console.warn('[group]',error.code);}
+  finally {
+    meetingPollBusy=false;
+    if(state.screen==='meeting'&&state.meeting?.id&&state.meeting.status!=='closed'&&!document.hidden) state.timer=setTimeout(pollMeeting,meetingPollDelay||(['lobby','share'].includes(state.meeting.status)?5000:2500));
   }
-  clearTimeout(state.timer);
-  state.timer = setTimeout(pollMeeting, 2500);
 }
 async function openMeeting(m) {
   state.qr = null;
@@ -253,7 +258,7 @@ app.addEventListener('submit', (event) => {
   run(form.querySelector('[type=submit]'), () => forms[form.dataset.form](Object.fromEntries(new FormData(form))));
 });
 back.addEventListener('click', () => { if (!care.canLeave()) return; state.wanted = ''; run(null, home); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.screen === 'meeting') pollMeeting(); });
+document.addEventListener('visibilitychange', () => { if(document.hidden)clearTimeout(state.timer);else if(state.screen==='meeting')pollMeeting(); });
 onAuthStateChanged(auth, async (user) => {
   if (!user) { loginScreen(); return; }
   state.wanted = readWanted();

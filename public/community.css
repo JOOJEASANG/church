@@ -102,3 +102,5 @@
 .daily-tools{display:flex;align-items:center;flex:none}.amen-btn{min-height:44px;padding:0 13px;border:1px solid var(--line);border-radius:22px;background:var(--paper);color:var(--ink);font-weight:650}.amen-btn[aria-pressed=true]{background:var(--soft);border-color:var(--fill);color:var(--brand)}.daily-amens{color:var(--brand);font-weight:650}
 .daily-foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px}.daily-foot .ib{margin-left:auto}
 @media(max-width:750px){.daily-card{padding:16px}.daily-list li{flex-wrap:wrap;gap:0 10px}.daily-list li>div{flex:1 1 100%}.daily-tools{margin-left:auto}}
+
+.site-notice{margin-bottom:16px;border-left:4px solid var(--green,#0b6b50);padding:16px 20px}.site-notice h2{margin:0 0 6px;font-size:1.1rem}.site-notice p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}

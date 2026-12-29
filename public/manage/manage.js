@@ -103,6 +103,9 @@ async function loadOverview() {
     state.games = Array.isArray(games.data?.rooms) ? games.data.rooms : [];
     state.suspended = result.suspended || []; state.moderators = result.moderators || []; state.canManage = result.canManage === true;
     state.authorized = true;
+    $('#memberPanel').hidden = !state.canManage; $('#noticePanel').hidden = !state.canManage;
+    const form=$('#siteNoticeForm'), notice=result.notice||{};
+    form.elements.title.value=notice.title||'';form.elements.body.value=notice.body||'';form.elements.active.checked=notice.active===true;
     $('#loginPanel').hidden = true;
     $('#dashboard').hidden = false;
     render();
@@ -129,12 +132,40 @@ async function manage(payload, done) {
   catch (error) { announce('작업 실패: ' + String(error?.message || '다시 시도해주세요.')); return false; }
   finally { state.busy = false; }
 }
+let memberQuerySequence=0;
+async function searchMembers() {
+  if(!state.authorized||!state.canManage)return;
+  const form=$('#memberSearchForm'),seq=++memberQuerySequence,uid=auth.currentUser?.uid,holder=$('#memberResults');
+  const q=form.elements.q.value.trim(); if(q.length<2)return;
+  holder.textContent='검색 중입니다.';
+  try {
+    const {data}=await hub({action:'adminMembers',q});
+    if(seq!==memberQuerySequence||uid!==auth.currentUser?.uid)return;
+    holder.innerHTML=(data.items||[]).map(m=>'<article class="item item-row"><div><h3>'+escapeHtml(m.nickname)+'</h3><p class="item-meta">'+(m.staff?'운영자':m.held?'이용 정지':'일반 회원')+'</p></div>'+(m.staff?'':m.held?'<button type="button" class="button secondary" data-member-action="unsuspend" data-id="'+escapeHtml(m.id)+'">정지 해제</button>':'<button type="button" class="button secondary" data-member-action="suspend" data-id="'+escapeHtml(m.id)+'" data-name="'+escapeHtml(m.nickname)+'">이용 정지</button>')+'</article>').join('')||'<div class="empty">찾은 회원이 없습니다.</div>';
+  }catch(e){if(seq===memberQuerySequence)holder.textContent=e.message||'검색 실패';}
+}
+$('#memberSearchForm').addEventListener('submit',e=>{e.preventDefault();searchMembers();});
+$('#memberResults').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-member-action]');
+  if(!b||!state.canManage||!state.authorized||state.busy)return;
+  if(b.dataset.memberAction==='unsuspend'){
+    if(confirm('이 회원의 커뮤니티 이용 정지를 풀까요?')){await manage({action:'unsuspend',id:b.dataset.id},'이용 정지를 풀었습니다.');await searchMembers();}
+    return;
+  }
+  suspendTarget={id:b.dataset.id,member:true};$('#suspendName').textContent=b.dataset.name;
+  $('#suspendForm').reset();$('#suspendDialog').showModal();
+});
+$('#siteNoticeForm').addEventListener('submit',async e=>{
+  e.preventDefault();if(!state.canManage||!state.authorized)return;
+  const f=e.currentTarget;await manage({action:'adminNotice',active:f.elements.active.checked,title:f.elements.title.value,body:f.elements.body.value},'공지를 저장했습니다.');
+});
 let suspendTarget = null;
 $('#suspendForm').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
   $('#suspendDialog').close();
-  await manage({ action: 'suspend', ...suspendTarget, days: Number(form.elements.days.value), reason: form.elements.reason.value }, '이용을 정지했습니다.');
+  await manage({ action: suspendTarget.member?'adminMemberHold':'suspend', ...suspendTarget, days: Number(form.elements.days.value), reason: form.elements.reason.value }, '이용을 정지했습니다.');
+  if(suspendTarget.member)await searchMembers();
 });
 $('#suspendCancel').addEventListener('click', () => $('#suspendDialog').close());
 $('#staffForm').addEventListener('submit', async event => {
@@ -208,6 +239,7 @@ document.addEventListener('click', event => {
 });
 getRedirectResult(auth).catch(error => announce('Google 로그인 결과를 확인하지 못했습니다: ' + String(error?.message || '오류')));
 onAuthStateChanged(auth, user => {
+  ++memberQuerySequence; $('#memberResults').textContent=''; $('#memberSearchForm').reset();
   ++loadSequence;
   state.authorized = false; state.queue = []; state.recent = []; state.games = []; state.suspended = []; state.moderators = []; state.canManage = false;
   $('#logoutBtn').hidden = !user;

@@ -289,14 +289,15 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     const care = (uid, action, d = {}) => as(uid, action, { groupId: gid, ...d });
     const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), ago = (n) => new Date(Date.parse(now) - n * 86400000).toISOString().slice(0, 10);
     await fails('permission-denied', () => care(outsider, 'careView'));
-    for (const action of ['careAdd', 'careImport', 'careRename', 'careRemove', 'careAttend', 'careClearDay', 'carePlan', 'carePlanEnd', 'carePerson', 'careLink'])
+    for (const action of ['careAdd', 'careImport', 'careRename', 'careRemove', 'careAttend', 'careClearDay', 'carePlan', 'carePlanEnd', 'carePerson', 'careLink', 'careRevokeLink'])
       await fails('permission-denied', () => care(student, action, { names: '별', person: 'xxxx' }));
-    let v = await care(owner, 'careAdd', { names: '별이\n바다, 하늘\n별이' });
+    await fails('failed-precondition', () => care(owner,'careAdd',{names:'별이'}));
+    let v = await care(owner, 'careAdd', { names: '별이\n바다, 하늘\n별이', confirmed:true });
     assert.deepEqual(v.people.map((p) => p.name), ['바다', '별이', '하늘']);
-    await fails('invalid-argument', () => care(owner, 'careAdd', { names: '010-1234-5678' }));
+    await fails('invalid-argument', () => care(owner, 'careAdd', { names: '010-1234-5678', confirmed:true }));
     const [sea, star, sky] = v.people.map((p) => p.id);
-    v = await care(owner, 'careImport');
-    assert.equal(v.people.length, 5, '이름이 같은 하늘은 계정과 잇습니다');
+    v = await care(owner, 'careImport', {matches:{[student]:sky}});
+    assert.equal(v.people.length, 5, '리더가 확인한 명단만 계정과 잇습니다');
     assert.equal(v.people.find((p) => p.id === sky).linked, true);
     await fails('already-exists', () => care(owner, 'careImport'));
     await care(owner, 'careAttend', { date: ago(7), marks: { [sea]: 'away', [star]: 'here', [sky]: 'late' } });
@@ -308,7 +309,7 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     await fails('invalid-argument', () => care(owner, 'carePlan', { title: '거꾸로', from: '요한복음', to: '마가복음', perDay: 1, start: now }));
     v = await care(owner, 'carePlan', { title: '마가복음', from: '마가복음', to: '마가복음', perDay: 1, start: ago(2) });
     assert.deepEqual([v.plan.parts.length, v.plan.now, v.plan.parts[2]], [16, 2, '마가복음 3장']);
-    const key = { title: '마가복음', start: ago(2) };
+    const key = { title: '마가복음', start: ago(2), revision:v.plan.revision };
     const own = await care(student, 'careRead', { index: 2, ...key });
     assert.deepEqual([own.teacher, own.mine.done, own.mine.attendance.late], [false, [2], 1]);
     assert.ok(!JSON.stringify(own).includes('바다') && !('people' in own), '멤버는 남의 기록을 볼 수 없습니다');
@@ -323,6 +324,12 @@ if (!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_E
     await fails('not-found', () => guest('readGet', { token }));
     assert.equal((await guest('readGet', { token: again })).name, '별이');
     assert.deepEqual((await care(owner, 'careRead', { person: star, index: 0, on: false, ...key })).done, []);
+    await care(owner,'careRevokeLink',{person:star});
+    await fails('not-found',()=>guest('readGet',{token:again}));
+    await care(owner,'carePlan',{title:'마가복음',from:'마가복음',to:'마가복음',perDay:2,start:ago(2)});
+    await fails('failed-precondition',()=>care(student,'careRead',{index:2,...key}));
+    const archived=await care(student,'careView');
+    assert.equal(archived.mine.history[0].done,1);
     await care(owner, 'careRemove', { person: star });
     await fails('not-found', () => guest('readGet', { token: again }));
     const saved = (await db.ref('youthCare/' + gid).get()).val();

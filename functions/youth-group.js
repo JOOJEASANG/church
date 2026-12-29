@@ -126,7 +126,7 @@ async function closeMeeting(mid, meeting) {
   await collectLive(updates, mid, meeting);
   Object.assign(updates, {
     [`youthMeetings/${mid}/status`]: 'closed', [`youthMeetings/${mid}/closedAt`]: Date.now(),
-    [`youthMeetings/${mid}/code`]: null, [`youthMeetings/${mid}/bingo`]: null, [`youthMeetings/${mid}/game`]: null, [`youthMeetings/${mid}/quizRoomId`]: null, [`youthMeetings/${mid}/quizCode`]: null
+    [`youthMeetings/${mid}/code`]: null, [`youthMeetings/${mid}/names`]: null, [`youthMeetings/${mid}/bingo`]: null, [`youthMeetings/${mid}/game`]: null, [`youthMeetings/${mid}/quizRoomId`]: null, [`youthMeetings/${mid}/quizCode`]: null
   });
   await ref('/').update(updates);
 }
@@ -338,6 +338,10 @@ async function guestFrom(token) {
   const [guestId, secret] = String(token ?? '').split('.');
   if (!/^guest-[0-9a-f]{18}$/.test(guestId || '') || !secret) bad('다시 참가해주세요.', 'unauthenticated');
   const guest = await read(`youthGuests/${guestId}`);
+  if(guest?.secretHash===hash(secret)&&guest.expiresAt<Date.now()){
+    const meeting=await read(`youthMeetings/${guest.meetingId}`);
+    if(meeting&&meeting.status!=='closed'&&meeting.expiresAt<Date.now())await closeMeeting(guest.meetingId,meeting);
+  }
   if (!guest || guest.secretHash !== hash(secret) || guest.expiresAt < Date.now()) bad('모임이 끝났거나 참가 정보가 만료되었습니다.', 'unauthenticated');
   return { guestId, guest };
 }
@@ -448,9 +452,9 @@ async function groupView(uid, groupId) {
   const isTeacher = me.role === 'teacher';
   const [prayers, meetingSnap] = await Promise.all([
     ref(`youthPrayers/${gid}`).orderByChild('createdAt').limitToLast(60).get(),
-    ref('youthMeetings').orderByChild('groupId').equalTo(gid).get()
+    ref('youthMeetings').orderByChild('groupId').equalTo(gid).limitToLast(30).get()
   ]);
-  const prayerList = [], meetings = [];
+  const prayerList = [], meetings = [], expired=[];
   prayers.forEach((child) => {
     const p = child.val();
     if (p.visibility === 'teachers' && !isTeacher && p.authorUid !== uid) return;
@@ -460,9 +464,11 @@ async function groupView(uid, groupId) {
   });
   meetingSnap.forEach((child) => {
     const m = child.val();
+    if(m.status!=='closed'&&m.expiresAt<Date.now())expired.push([child.key,m]);
     meetings.push({ id: child.key, type: m.type || 'quiz', title: m.title, passage: m.passage, question: m.question, createdAt: m.createdAt,
-      status: m.expiresAt < Date.now() ? 'closed' : m.status, code: m.status === 'closed' ? '' : m.code || '' });
+      status: m.expiresAt < Date.now() ? 'closed' : m.status, code: m.status === 'closed'||m.expiresAt<Date.now() ? '' : m.code || '' });
   });
+  for(const [mid,m] of expired)await closeMeeting(mid,m);
   const recent = meetings.sort((a, b) => b.createdAt - a.createdAt).slice(0, 10);
   for (const m of recent) m.notes = await notes(m.id, isTeacher);
   const people = Object.entries(obj(group.members))
