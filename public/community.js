@@ -13,6 +13,7 @@ const deleteMyAccount=httpsCallable(getFunctions(app,'asia-northeast3'),'deleteM
 const state={user:null,profile:null,tab:'home',filter:'전체',posts:[],popular:[],notices:{items:[],unread:0},feed:{items:null,next:null,q:''},loaded:false,postId:null,comments:[],installEvent:null,signingUp:false};
 // 공동체 화면에서 로그인하러 온 경우 로그인 창을 열고, 끝나면 돌려보냅니다.
 let groupLogin=new URL(location.href).searchParams.get('login')==='1';
+const loginNext=new URL(location.href).searchParams.get('next')==='escape'?'/escape/':'/group/';
 const $=(s,p=document)=>p.querySelector(s),$$=(s,p=document)=>[...p.querySelectorAll(s)];
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const uiIcon=n=>'<svg class="icon" aria-hidden="true"><use href="/icons/ui.svg?v=4#'+n+'"/></svg>';
@@ -120,12 +121,15 @@ const markLogin=on=>{if(on)sessionStorage.setItem('cc-just-login','1');else sess
 function afterLogin(){
   if(!state.profile||state.signingUp)return;
   const justLoggedIn=sessionStorage.getItem('cc-just-login')==='1';markLogin(false);
-  if(groupLogin){groupLogin=false;location.replace('/group/');}
+  if(groupLogin){groupLogin=false;location.replace(loginNext);}
   else if(justLoggedIn&&state.profile.moderator)location.replace('/manage/');
 }
 async function registerAccount(form){
   const name=form.elements.name.value.trim(),nickname=form.elements.nickname.value.trim(),email=form.elements.email.value.trim(),password=form.elements.password.value;
   if(!form.elements.agree.checked)throw Error('이용 안내 및 개인정보 처리 안내에 동의해주세요.');
+  // 서버와 같은 규칙입니다. 계정을 만든 뒤에 거절되면 같은 이메일로 다시 가입할 수 없으므로 먼저 확인합니다.
+  if(nickname.length<2||nickname.length>20||!/^[\p{L}\p{N}\s_-]+$/u.test(nickname))throw Error('닉네임은 한글, 영문, 숫자로 2~20자 입력해주세요.');
+  if(/관리자|운영자|공식/.test(nickname))throw Error('공식 운영진으로 혼동되는 이름은 사용할 수 없습니다.');
   sessionStorage.setItem('cc-consented','1');
   const credential=await createUserWithEmailAndPassword(auth,email,password);
   await updateProfile(credential.user,{displayName:name});
@@ -155,6 +159,8 @@ async function initializeUser(user,skipRefresh=false){
     const profile=await api('profile',{agreed:sessionStorage.getItem('cc-consented')==='1'});
     if(auth.currentUser?.uid!==user.uid)return;
     state.profile=profile;
+    // 동의 표시는 이 계정에만 씁니다. 같은 탭에서 다른 계정이 로그인하면 다시 묻습니다.
+    sessionStorage.removeItem('cc-consented');
     updateAuthState();if(!linkedPost)afterLogin();else markLogin(false);if(!skipRefresh)await refresh();await openLinked();
   }catch(e){
     if(auth.currentUser?.uid!==user.uid)return;
@@ -244,7 +250,7 @@ document.addEventListener('click',async ev=>{
       case 'clearSearch':clearSearch();loadFeed();break;
       case 'sharePost':await sharePost();break;
       case 'google':await googleSignIn();break;
-      case 'logout':await signOut(auth);closeDialog();notice('로그아웃했습니다.');break;
+      case 'logout':sessionStorage.removeItem('cc-consented');await signOut(auth);closeDialog();notice('로그아웃했습니다.');break;
       case 'consentConfirm':
         if(!$('#lateConsent')?.checked){notice('이용 안내에 먼저 동의해주세요.');break;}
         sessionStorage.setItem('cc-consented','1');
@@ -323,6 +329,6 @@ getRedirectResult(auth).catch(e=>{markLogin(false);notice(cleanError(e));});
 navigate(new URL(location.href).searchParams.get('tab')||'home');
 if(new URL(location.href).searchParams.has('login')){
   authDialog('register');
-  const next=new URL(location.href);next.searchParams.delete('login');history.replaceState(null,'',next);
+  const next=new URL(location.href);next.searchParams.delete('login');next.searchParams.delete('next');history.replaceState(null,'',next);
 }
 onAuthStateChanged(auth,user=>{initializeUser(user).catch(e=>notice(cleanError(e)));if(!user&&groupLogin)authDialog();});

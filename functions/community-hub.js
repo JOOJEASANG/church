@@ -54,7 +54,12 @@ async function member(request, initialize = false) {
   let nickname = trim(nicknameSnap.child('nickname').val(), 24);
   if (!nickname) {
     nickname = nickFallback(uid);
-    if (initialize) await db.ref('communityProfiles/' + uid).update({nickname, updatedAt:Date.now()});
+    if (initialize) {
+      // 가입 직후 setNickname과 겹쳐도 사용자가 고른 닉네임을 임시 이름으로 덮어쓰지 않습니다.
+      const saved = await db.ref('communityProfiles/' + uid).transaction(
+        current => trim(current?.nickname, 24) ? undefined : {...(current || {}), nickname, updatedAt:Date.now()}, undefined, false);
+      nickname = trim(saved.snapshot.child('nickname').val(), 24) || nickname;
+    }
   }
   return { uid, nickname, isModerator, isSuper: admin.child('role').val() === 'super', status: profile.child('status').val() || 'pending' };
 }

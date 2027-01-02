@@ -69,7 +69,14 @@ let functionsPackage = null;
 try { parsedRules = JSON.parse(dbRules).rules; } catch {}
 try { functionsPackage = JSON.parse(read('functions/package.json')); } catch {}
 
+// Hosting 헤더는 파일이 아니라 요청 경로로 고릅니다. '/manage/'처럼 확장자 없는 주소에도 붙어야 합니다.
+let hostingHeaders = [];
+try { hostingHeaders = JSON.parse(read('firebase.json')).hosting.find((site) => site.target === 'community').headers; } catch {}
+const hasHeader = (match, key) => hostingHeaders.some((rule) => match(rule) && rule.headers.some((header) => header.key === key));
+
 const assertions = [
+  [hasHeader((rule) => rule.source === '**', 'X-Frame-Options'), '모든 주소에 X-Frame-Options가 적용되지 않습니다.'],
+  [hasHeader((rule) => rule.regex === '^[^.]*$', 'Content-Security-Policy'), '확장자 없는 페이지 주소에 CSP가 적용되지 않습니다.'],
   [app.includes("orderByChild('type'), equalTo(type)"), '기도제목 공개 범위 쿼리가 없습니다.'],
   [!app.includes("onValueWithError('prayers'"), '기도제목 전체 루트 리스너가 남아 있습니다.'],
   [app.includes('posts/${state.uid}/'), '게시물 이미지가 UID별 Storage 경로를 사용하지 않습니다.'],

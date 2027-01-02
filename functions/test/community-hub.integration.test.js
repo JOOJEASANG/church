@@ -35,6 +35,24 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     await Promise.allSettled(ids.map(uid=>auth.deleteUser(uid)));
     await Promise.all([deleteApp(app),deleteApp(defaultApp)]);
   });
+  test('가입 직후 고른 닉네임을 늦게 도착한 임시 닉네임이 덮어쓰지 않는다', async()=>{
+    const uid='community-race-'+process.pid,path='communityProfiles/'+uid;
+    await auth.createUser({uid,email:uid+'@example.test',displayName:'테스트 회원'});
+    const proto=Object.getPrototypeOf(getDatabase().ref(path)),get=proto.get;
+    try{
+      // 'profile'이 빈 닉네임을 읽은 바로 뒤에 setNickname이 저장되는 순서를 만듭니다.
+      proto.get=async function(...args){
+        const snap=await get.apply(this,args);
+        if(this.toString().endsWith(path)){proto.get=get;await db.ref(path).set({nickname:'먼저고른이름',updatedAt:1});}
+        return snap;
+      };
+      assert.equal((await req(uid,'profile',{agreed:true})).nickname,'먼저고른이름');
+      assert.equal((await db.ref(path+'/nickname').get()).val(),'먼저고른이름');
+    }finally{
+      proto.get=get;
+      await Promise.all([db.ref('users/'+uid).remove(),db.ref(path).remove(),auth.deleteUser(uid)]);
+    }
+  });
   test('회원가입 → 닉네임 → 게시물 → 공감/댓글 → 신고/검토 → 삭제', async()=>{
     await Promise.all(ids.map(uid=>auth.createUser({uid,email:uid+'@example.test',displayName:'테스트 회원'})));
     await shouldFail('failed-precondition',()=>req(ids[0],'profile',{agreed:false}));
