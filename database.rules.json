@@ -471,12 +471,44 @@
       ".write": false,
       ".indexOn": [
         "roomId",
-        "leaderUid"
+        "leaderUid",
+        "expiresAt"
       ]
     },
     "escapeJoinCodes": {
       ".read": false,
-      ".write": false
+      ".write": false,
+      ".indexOn": [
+        "expiresAt"
+      ]
+    },
+    "quizCompetitionRooms": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "expiresAt"
+      ]
+    },
+    "quizCompetitionCodes": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "expiresAt"
+      ]
+    },
+    "quizV2CompetitionRooms": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "expiresAt"
+      ]
+    },
+    "quizV2CompetitionCodes": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "expiresAt"
+      ]
     },
     "communityPosts": {
       ".read": false,
@@ -586,7 +618,10 @@
     },
     "youthMeetingCodes": {
       ".read": false,
-      ".write": false
+      ".write": false,
+      ".indexOn": [
+        "expiresAt"
+      ]
     },
     "youthBattles": {
       ".read": false,
@@ -594,7 +629,10 @@
     },
     "youthBattleCodes": {
       ".read": false,
-      ".write": false
+      ".write": false,
+      ".indexOn": [
+        "expiresAt"
+      ]
     },
     "youthNotes": {
       ".read": false,
@@ -604,7 +642,8 @@
       ".read": false,
       ".write": false,
       ".indexOn": [
-        "meetingId"
+        "meetingId",
+        "expiresAt"
       ]
     },
     "youthPrayers": {

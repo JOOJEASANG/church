@@ -637,4 +637,5 @@ async function handle(request) {
 
 exports.youthGroup = onCall({ cors: true, timeoutSeconds: 45, memory: '256MiB' }, handle);
 exports.collectYouthDeletes = collectYouthDeletes;
+exports.closeMeeting = closeMeeting;
 exports._testing = { handle, helpNeeded };

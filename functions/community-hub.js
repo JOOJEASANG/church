@@ -454,6 +454,6 @@ async function callable(request) {
     default: bad('지원하지 않는 요청입니다.');
   }
 }
-exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},callable);
+exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},request=>require('./cleanup').withCleanup(()=>callable(request)));
 exports._testing={forget:()=>memory.clear(),trim,personalContact,dateKey,postView,callable};
 exports._shared={member,quota,personalContact};
