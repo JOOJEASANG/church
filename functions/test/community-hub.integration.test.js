@@ -11,7 +11,7 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
   const app=initializeApp({projectId:'church-399cb',databaseURL:'https://church-399cb-default-rtdb.firebaseio.com'},'community-integration');
   const db=getDatabase(app),auth=getAuth(app);
   // community-hub uses default admin app, so initialize a default app as well.
-  const defaultApp=initializeApp({projectId:'church-399cb',databaseURL:'https://church-399cb-default-rtdb.firebaseio.com'});
+  const defaultApp=initializeApp({projectId:'church-399cb',databaseURL:'https://church-399cb-default-rtdb.firebaseio.com',storageBucket:'church-399cb.firebasestorage.app'});
   const { _testing }=require('../community-hub.js');
   const ids=Array.from({length:5},(_,i)=>'community-test-'+process.pid+'-'+i);
   const req=(uid,action,extra={})=>_testing.callable({auth:{uid},data:{action,...extra}});
@@ -34,6 +34,51 @@ if(!process.env.FIREBASE_DATABASE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EM
     ]));
     await Promise.allSettled(ids.map(uid=>auth.deleteUser(uid)));
     await Promise.all([deleteApp(app),deleteApp(defaultApp)]);
+  });
+  test('가입 직후 고른 닉네임을 늦게 도착한 임시 닉네임이 덮어쓰지 않는다', async()=>{
+    const uid='community-race-'+process.pid,path='communityProfiles/'+uid;
+    await auth.createUser({uid,email:uid+'@example.test',displayName:'테스트 회원'});
+    const proto=Object.getPrototypeOf(getDatabase().ref(path)),get=proto.get;
+    try{
+      // 'profile'이 빈 닉네임을 읽은 바로 뒤에 setNickname이 저장되는 순서를 만듭니다.
+      proto.get=async function(...args){
+        const snap=await get.apply(this,args);
+        if(this.toString().endsWith(path)){proto.get=get;await db.ref(path).set({nickname:'먼저고른이름',updatedAt:1});}
+        return snap;
+      };
+      assert.equal((await req(uid,'profile',{agreed:true})).nickname,'먼저고른이름');
+      assert.equal((await db.ref(path+'/nickname').get()).val(),'먼저고른이름');
+    }finally{
+      proto.get=get;
+      await Promise.all([db.ref('users/'+uid).remove(),db.ref(path).remove(),auth.deleteUser(uid)]);
+    }
+  });
+  test('이전 교회 자료: 최고관리자만 확인·백업·삭제하고 계정과 커뮤니티 글은 남긴다', async()=>{
+    const boss='legacy-boss-'+process.pid,helper='legacy-admin-'+process.pid,bucket=require('firebase-admin/storage').getStorage().bucket();
+    const shared=['users/'+boss,'admins/'+boss,'communityPosts/legacy-keep','escapeGames/legacy-keep'];
+    await db.ref().update({['users/'+boss]:{displayName:'관리자',status:'approved'},['admins/'+boss]:{role:'super'},
+      ['users/'+helper]:{displayName:'일반 관리자',status:'approved'},['admins/'+helper]:{role:'admin'},
+      'communityPosts/legacy-keep':{title:'남길 글'},'escapeGames/legacy-keep':{title:'남길 작품'},
+      announcements:{a:{title:'공지'},b:{title:'공지2'}},userNotes:{u1:{'2026-01-01':'묵상'}},
+      config:{church:{name:'교회'},security:{bootstrapAdminUid:'x'}}});
+    for(const name of ['bulletins/a.pdf','posts/u1/a.png','escape-media/u1/g1/keep01.png'])await bucket.file(name).save('x');
+    try{
+      for(const action of ['legacySummary','legacyBackup','legacyDelete'])await shouldFail('permission-denied',()=>req(helper,action,{id:'announcements',confirm:'이전 자료 삭제'}));
+      const before=await req(boss,'legacySummary');
+      assert.deepEqual(Object.fromEntries(before.items.map(x=>[x.id,x.count])),{announcements:2,config:1,userNotes:1});
+      assert.equal(before.files,2);
+      assert.deepEqual((await req(boss,'legacyBackup',{id:'config'})).data,{church:{name:'교회'}});
+      for(const id of ['users','admins','communityPosts','constructor'])await shouldFail('invalid-argument',()=>req(boss,'legacyBackup',{id}));
+      await shouldFail('failed-precondition',()=>req(boss,'legacyDelete',{confirm:'삭제'}));
+      assert.ok((await db.ref('announcements/a').get()).exists());
+      const after=await req(boss,'legacyDelete',{confirm:before.confirm});
+      assert.deepEqual([after.items,after.files],[[],0]);
+      for(const path of [...shared,'config/security/bootstrapAdminUid'])assert.ok((await db.ref(path).get()).exists(),path);
+      assert.deepEqual(await bucket.file('escape-media/u1/g1/keep01.png').exists(),[true]);
+    }finally{
+      await Promise.all([...shared,'users/'+helper,'admins/'+helper,'announcements','userNotes','config'].map(path=>db.ref(path).remove()));
+      await bucket.file('escape-media/u1/g1/keep01.png').delete({ignoreNotFound:true});
+    }
   });
   test('회원가입 → 닉네임 → 게시물 → 공감/댓글 → 신고/검토 → 삭제', async()=>{
     await Promise.all(ids.map(uid=>auth.createUser({uid,email:uid+'@example.test',displayName:'테스트 회원'})));

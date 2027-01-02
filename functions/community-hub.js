@@ -54,7 +54,12 @@ async function member(request, initialize = false) {
   let nickname = trim(nicknameSnap.child('nickname').val(), 24);
   if (!nickname) {
     nickname = nickFallback(uid);
-    if (initialize) await db.ref('communityProfiles/' + uid).update({nickname, updatedAt:Date.now()});
+    if (initialize) {
+      // 가입 직후 setNickname과 겹쳐도 사용자가 고른 닉네임을 임시 이름으로 덮어쓰지 않습니다.
+      const saved = await db.ref('communityProfiles/' + uid).transaction(
+        current => trim(current?.nickname, 24) ? undefined : {...(current || {}), nickname, updatedAt:Date.now()}, undefined, false);
+      nickname = trim(saved.snapshot.child('nickname').val(), 24) || nickname;
+    }
   }
   return { uid, nickname, isModerator, isSuper: admin.child('role').val() === 'super', status: profile.child('status').val() || 'pending' };
 }
@@ -428,6 +433,11 @@ async function callable(request) {
       return {ok:true};
     }
     // 커뮤니티 운영자는 게시판만 관리합니다. 이전 교회 회원 자료를 볼 수 있는 admins와 분리합니다.
+    case 'legacySummary': case 'legacyBackup': case 'legacyDelete': {
+      if(!m.isSuper)bad('최고관리자만 이전 교회 자료를 정리할 수 있습니다.','permission-denied');
+      const legacy=require('./legacy-data');
+      return action==='legacySummary'?legacy.summary():action==='legacyBackup'?legacy.backup(trim(d.id,40)):legacy.remove(trim(d.confirm,40),m.uid);
+    }
     case 'addModerator': {
       if(!m.isSuper)bad('최고관리자만 운영자를 정할 수 있습니다.','permission-denied');
       const email=trim(d.email,254).toLowerCase();
@@ -449,6 +459,6 @@ async function callable(request) {
     default: bad('지원하지 않는 요청입니다.');
   }
 }
-exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},callable);
+exports.communityHub=onCall({cors:true,timeoutSeconds:45,memory:'256MiB'},request=>require('./cleanup').withCleanup(()=>callable(request)));
 exports._testing={forget:()=>memory.clear(),trim,personalContact,dateKey,postView,callable};
 exports._shared={member,quota,personalContact};

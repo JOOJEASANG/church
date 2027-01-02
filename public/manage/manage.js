@@ -81,6 +81,7 @@ function render() {
       (x.until ? escapeHtml(formatDate(x.until)) + '까지' : '기한 없음') + ' · ' + escapeHtml(x.reason) + '</p></div><button class="button secondary" type="button" data-action="unsuspend" data-id="' + escapeHtml(x.id) + '">정지 풀기</button></article>').join('')
     : '<div class="empty">이용이 정지된 회원이 없습니다.</div>';
   $('#staffPanel').hidden = !state.canManage;
+  $('#legacyPanel').hidden = !state.canManage;
   $('#staffList').innerHTML = state.moderators.length
     ? state.moderators.map(x => '<article class="item item-row"><div><h3>' + escapeHtml(x.name) + '</h3><p class="item-meta">' + escapeHtml(x.email) + '</p></div><button class="button danger" type="button" data-action="removeModerator" data-id="' + escapeHtml(x.id) + '">운영자 해제</button></article>').join('')
     : '<div class="empty">아직 함께하는 커뮤니티 운영자가 없습니다.</div>';
@@ -206,10 +207,50 @@ document.addEventListener('click', event => {
   const button = event.target.closest('button[data-action][data-id]');
   if (button) moderate(button.dataset.action, button.dataset.id, button);
 });
+// 이전 교회 자료: 확인 → 백업 → 삭제 순서로만 진행합니다.
+let legacy = null;
+function renderLegacy(summary) {
+  legacy = summary;
+  const empty = summary && !summary.items.length && !summary.files;
+  $('#legacyResult').innerHTML = !summary ? '' : empty ? '<div class="empty">남아 있는 이전 교회 자료가 없습니다.</div>'
+    : '<p>' + [...summary.items.map(x => escapeHtml(x.label) + ' ' + Number(x.count) + '건'), ...(summary.files ? ['사진·주보 파일 ' + Number(summary.files) + '개'] : [])].join(' · ') + '</p>'
+      + '<p>백업 파일에는 사진·주보 파일이 들어가지 않습니다. 필요한 파일은 이전 관리 화면에서 먼저 받아두세요.</p>';
+  $('#legacyActions').hidden = !summary || empty;
+  $('#legacyDelete').disabled = true;
+}
+async function legacyWork(message, work) {
+  if (state.busy || !state.canManage) return;
+  state.busy = true; announce(message);
+  try { announce(await work()); }
+  catch (error) { announce('작업 실패: ' + String(error?.message || '다시 시도해주세요.')); }
+  finally { state.busy = false; }
+}
+$('#legacyCheck').addEventListener('click', () => legacyWork('이전 교회 자료를 확인하는 중입니다.', async () => {
+  renderLegacy((await hub({ action: 'legacySummary' })).data);
+  return '이전 교회 자료를 확인했습니다.';
+}));
+$('#legacyBackup').addEventListener('click', () => legacyWork('백업 파일을 만드는 중입니다.', async () => {
+  const data = {};
+  for (const { id } of legacy.items) data[id] = (await hub({ action: 'legacyBackup', id })).data.data;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  link.download = 'church-legacy-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  $('#legacyDelete').disabled = false;
+  return '백업 파일을 내려받았습니다. 파일이 열리는지 확인한 뒤 삭제해주세요. 개인정보가 들어 있으니 안전한 곳에 보관하세요.';
+}));
+$('#legacyDelete').addEventListener('click', () => {
+  const confirm = window.prompt('이전 교회 자료와 파일을 모두 지웁니다. 되돌릴 수 없습니다.\n계속하려면 "' + legacy.confirm + '"를 입력해주세요.');
+  if (confirm === null) return;
+  legacyWork('이전 교회 자료를 지우는 중입니다.', async () => {
+    renderLegacy((await hub({ action: 'legacyDelete', confirm: confirm.trim() })).data);
+    return '이전 교회 자료를 모두 지웠습니다.';
+  });
+});
 getRedirectResult(auth).catch(error => announce('Google 로그인 결과를 확인하지 못했습니다: ' + String(error?.message || '오류')));
 onAuthStateChanged(auth, user => {
   ++loadSequence;
-  state.authorized = false; state.queue = []; state.recent = []; state.games = []; state.suspended = []; state.moderators = []; state.canManage = false;
+  state.authorized = false; state.queue = []; state.recent = []; state.games = []; state.suspended = []; state.moderators = []; state.canManage = false; renderLegacy(null);
   $('#logoutBtn').hidden = !user;
   if (!user) {
     $('#loginPanel').hidden = false;

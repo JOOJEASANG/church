@@ -17,7 +17,7 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 messaging.onBackgroundMessage((payload) => {
   if (payload.notification) return;
-  self.registration.showNotification(payload.data?.title || '천안남산교회', {
+  self.registration.showNotification(payload.data?.title || '크리스천 커뮤니티', {
     body: payload.data?.body || '새 소식이 있습니다.',
     icon: '/icons/icon.svg',
     badge: '/icons/icon.svg',
