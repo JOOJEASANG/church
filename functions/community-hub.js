@@ -433,6 +433,11 @@ async function callable(request) {
       return {ok:true};
     }
     // 커뮤니티 운영자는 게시판만 관리합니다. 이전 교회 회원 자료를 볼 수 있는 admins와 분리합니다.
+    case 'legacySummary': case 'legacyBackup': case 'legacyDelete': {
+      if(!m.isSuper)bad('최고관리자만 이전 교회 자료를 정리할 수 있습니다.','permission-denied');
+      const legacy=require('./legacy-data');
+      return action==='legacySummary'?legacy.summary():action==='legacyBackup'?legacy.backup(trim(d.id,40)):legacy.remove(trim(d.confirm,40),m.uid);
+    }
     case 'addModerator': {
       if(!m.isSuper)bad('최고관리자만 운영자를 정할 수 있습니다.','permission-denied');
       const email=trim(d.email,254).toLowerCase();
